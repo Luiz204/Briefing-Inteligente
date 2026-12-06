@@ -1,4 +1,4 @@
-// Configuração do Prisma CLI (migrations, seed). A URL do banco vem do .env, nunca do código.
+// Configuração do Prisma CLI (migrations, seed). As URLs do banco vêm do .env, nunca do código.
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
 
@@ -9,6 +9,7 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    // Migrations usam a conexão direta (DIRECT_URL) quando houver; no Neon, a DATABASE_URL é a do pooler.
+    url: process.env["DIRECT_URL"] ?? process.env["DATABASE_URL"],
   },
 });

@@ -15,20 +15,20 @@ o administrador revisa e gera um documento técnico em PDF.
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Vitest + Testing Library |
 | Backend | Node.js, Express 5, TypeScript, Zod, Helmet, CORS, Vitest + Supertest |
-| Banco | PostgreSQL 17 (Docker em desenvolvimento), Prisma 7 com o adaptador `@prisma/adapter-pg` |
+| Banco | PostgreSQL 17 no Neon (projeto `briefing-inteligente`, São Paulo), Prisma 7 com o adaptador `@prisma/adapter-pg` |
 
 ## Estrutura
 
 ```
 briefing-inteligente/
 ├─ package.json              workspaces (backend, frontend) e scripts gerais
-├─ docker-compose.yml        PostgreSQL de desenvolvimento
+├─ docker-compose.yml        PostgreSQL local opcional (alternativa ao Neon)
 ├─ backend/
 │  ├─ prisma/
 │  │  ├─ schema.prisma       modelos AdminUser, Segment, Briefing
 │  │  ├─ migrations/         migrations versionadas
 │  │  └─ seed.ts             segmentos iniciais
-│  ├─ prisma.config.ts       configuração do Prisma CLI (lê DATABASE_URL do .env)
+│  ├─ prisma.config.ts       configuração do Prisma CLI (lê DIRECT_URL/DATABASE_URL do .env)
 │  ├─ src/
 │  │  ├─ config/             env.ts (variáveis validadas com Zod), database.ts (cliente Prisma)
 │  │  ├─ routes/             index.ts (monta /api), health.routes.ts
@@ -54,7 +54,7 @@ briefing-inteligente/
 ## Pré-requisitos
 
 - Node.js 20.19 ou superior (testado com o 22)
-- Docker Desktop (para o PostgreSQL local) **ou** qualquer PostgreSQL acessível (ex.: Neon)
+- Acesso ao projeto `briefing-inteligente` no Neon (https://console.neon.tech), ou Docker Desktop para um PostgreSQL local
 
 ## Instalação e execução (cmd do Windows)
 
@@ -63,7 +63,6 @@ cd C:\Users\Usuário\briefing-inteligente
 npm install
 copy backend\.env.example backend\.env
 copy frontend\.env.example frontend\.env
-npm run db:up
 cd backend
 npm run prisma:deploy
 npm run prisma:seed
@@ -80,7 +79,14 @@ npm run dev:frontend
 - API: http://localhost:3333/api/health
 - Frontend: http://localhost:5173 (o Vite repassa `/api` para o backend)
 
-Para usar outro PostgreSQL, troque `DATABASE_URL` em `backend\.env` e pule o `npm run db:up`.
+Antes do `prisma:deploy`, preencha `backend\.env` com as URLs do Neon (Neon → projeto `briefing-inteligente` →
+**Connect**, banco `briefing_inteligente`):
+
+- `DATABASE_URL`: a conexão **com pooler** (o host tem `-pooler`), usada pela API;
+- `DIRECT_URL`: a mesma conexão **sem** `-pooler`, usada pelas migrations do Prisma.
+
+Para trabalhar sem internet, use o PostgreSQL local: `npm run db:up` e, no `.env`, a URL comentada do Docker nas
+duas variáveis.
 
 ## Scripts
 
@@ -89,7 +95,7 @@ Para usar outro PostgreSQL, troque `DATABASE_URL` em `backend\.env` e pule o `np
 | raiz | `npm test` | testes do backend e do frontend |
 | raiz | `npm run typecheck` | checagem de tipos dos dois projetos |
 | raiz | `npm run build` | compila backend (`backend/dist`) e frontend (`frontend/dist`) |
-| raiz | `npm run db:up` / `npm run db:down` | sobe / para o PostgreSQL do Docker |
+| raiz | `npm run db:up` / `npm run db:down` | sobe / para o PostgreSQL local do Docker (opcional) |
 | backend | `npm run prisma:migrate -- --name descricao` | cria uma migration a partir do `schema.prisma` |
 | backend | `npm run prisma:deploy` | aplica as migrations pendentes |
 | backend | `npm run prisma:seed` | cria os segmentos iniciais (pode rodar de novo) |
@@ -104,7 +110,8 @@ Para usar outro PostgreSQL, troque `DATABASE_URL` em `backend\.env` e pule o `np
 |---|---|---|
 | `NODE_ENV` | `development` | `development`, `test` ou `production` |
 | `PORT` | `3333` | porta da API |
-| `DATABASE_URL` | — (obrigatória) | URL do PostgreSQL |
+| `DATABASE_URL` | — (obrigatória) | URL do PostgreSQL usada pela API (no Neon, a do pooler) |
+| `DIRECT_URL` | igual à `DATABASE_URL` | URL direta usada pelo Prisma CLI nas migrations (só no `prisma.config.ts`) |
 | `CORS_ORIGIN` | `http://localhost:5173` | origens liberadas, separadas por vírgula |
 
 `frontend/.env`: `VITE_API_URL` (base da API no navegador, padrão `/api`) e `API_PROXY_TARGET`
