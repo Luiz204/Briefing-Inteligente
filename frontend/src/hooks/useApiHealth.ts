@@ -18,7 +18,6 @@ export function useApiHealth(): ApiHealthState {
 
   useEffect(() => {
     let ativo = true
-    setLoading(true)
     fetchHealth()
       .then((h) => { if (ativo) { setHealth(h); setError(null) } })
       .catch((e: unknown) => {
@@ -30,6 +29,9 @@ export function useApiHealth(): ApiHealthState {
     return () => { ativo = false }
   }, [tentativa])
 
-  const refresh = useCallback(() => setTentativa((t) => t + 1), [])
+  const refresh = useCallback(() => {
+    setLoading(true)
+    setTentativa((t) => t + 1)
+  }, [])
   return { health, error, loading, refresh }
 }

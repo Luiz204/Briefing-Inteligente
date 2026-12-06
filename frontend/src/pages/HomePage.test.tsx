@@ -31,3 +31,16 @@ describe('HomePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível conectar à API.')
   })
 })
+
+describe('HomePage: verificar novamente', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('consulta a API de novo e atualiza o status', async () => {
+    responder(503, saude('down'))
+    render(<HomePage />)
+    expect(await screen.findByText('Sem conexão')).toBeInTheDocument()
+    responder(200, saude('up'))
+    screen.getByRole('button', { name: 'Verificar novamente' }).click()
+    expect(await screen.findByText('Conectado')).toBeInTheDocument()
+  })
+})
