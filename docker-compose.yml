@@ -1,0 +1,22 @@
+# PostgreSQL para desenvolvimento local. Uso: npm run db:up
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: briefing-inteligente-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: briefing
+      POSTGRES_PASSWORD: briefing
+      POSTGRES_DB: briefing_inteligente
+    ports:
+      - "5432:5432"
+    volumes:
+      - briefing_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U briefing -d briefing_inteligente"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  briefing_db_data:

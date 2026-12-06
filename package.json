@@ -1,0 +1,16 @@
+{
+  "name": "briefing-inteligente",
+  "private": true,
+  "description": "Ferramenta interna da Feito em Código para levantamento de requisitos (briefings).",
+  "workspaces": ["backend", "frontend"],
+  "scripts": {
+    "dev:backend": "npm run dev -w backend",
+    "dev:frontend": "npm run dev -w frontend",
+    "build": "npm run build -w backend && npm run build -w frontend",
+    "test": "npm run test -w backend && npm run test -w frontend",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down"
+  },
+  "engines": { "node": ">=20.19" }
+}

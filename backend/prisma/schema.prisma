@@ -1,0 +1,69 @@
+// Modelagem inicial do Briefing Inteligente.
+// Cliente gerado em src/generated/prisma (fora do Git); rode `npm run prisma:generate` após alterar este arquivo.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Administrador que acessa a ferramenta.
+model AdminUser {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("admin_users")
+}
+
+/// Segmento de negócio atendido (Comércio, Restaurante, Clínica...).
+model Segment {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        String     @unique
+  description String?
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  briefings   Briefing[]
+
+  @@map("segments")
+}
+
+/// Situação do briefing no fluxo: criado -> cliente respondendo -> respostas enviadas.
+enum BriefingStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+
+  @@map("briefing_status")
+}
+
+/// Levantamento de requisitos de um cliente.
+model Briefing {
+  id                    String         @id @default(uuid()) @db.Uuid
+  clientName            String         @map("client_name")
+  companyName           String?        @map("company_name")
+  email                 String?
+  phone                 String?
+  segmentId             String?        @map("segment_id") @db.Uuid
+  segment               Segment?       @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  /// Hash do token do link público. O token em si nunca é guardado.
+  publicTokenHash       String         @unique @map("public_token_hash")
+  status                BriefingStatus @default(PENDING)
+  /// Estrutura das perguntas que o cliente recebeu, preservada mesmo se o questionário mudar depois.
+  questionnaireSnapshot Json?          @map("questionnaire_snapshot")
+  /// Respostas do cliente.
+  answers               Json?
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+  submittedAt           DateTime?      @map("submitted_at")
+
+  @@index([segmentId])
+  @@index([status])
+  @@map("briefings")
+}
