@@ -3,7 +3,7 @@ import type { Question } from '../types/questionnaire'
 
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 
-export function formatAnswer(q: Question, v: unknown): string {
+export function formatAnswer(q: Pick<Question, 'type' | 'options'>, v: unknown): string {
   if (v === undefined || v === null || v === '') return ''
   switch (q.type) {
     case 'BOOLEAN':

@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router'
 import { RequireAuth } from './components/RequireAuth'
 import { MainLayout } from './layouts/MainLayout'
+import { BriefingAnswersPage } from './pages/BriefingAnswersPage'
 import { BriefingDetailPage } from './pages/BriefingDetailPage'
 import { BriefingsPage } from './pages/BriefingsPage'
 import { HomePage } from './pages/HomePage'
@@ -26,6 +27,7 @@ export const routes: RouteObject[] = [
           { path: 'briefings', element: <BriefingsPage /> },
           { path: 'briefings/novo', element: <NewBriefingPage /> },
           { path: 'briefings/:id', element: <BriefingDetailPage /> },
+          { path: 'briefings/:id/respostas', element: <BriefingAnswersPage /> },
           { path: 'questionarios', element: <QuestionnairesPage /> },
           { path: 'questionarios/:slug', element: <QuestionnaireDetailPage /> },
           { path: 'status', element: <HomePage /> },

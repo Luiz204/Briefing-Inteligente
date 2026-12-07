@@ -13,6 +13,7 @@ o administrador revisa e gera um documento técnico em PDF.
 | 2. Motor de questionários (estrutura, regras condicionais, consulta administrativa) | concluída |
 | 3. Login do administrador, briefings e links públicos (com a API de respostas) | concluída |
 | 4. Formulário adaptativo do cliente (etapas, regras, salvamento automático, revisão e envio) | concluída |
+| 5. Revisão das respostas pelo administrador (somente leitura) | concluída |
 | IA, PDF | próximas etapas |
 
 ## Tecnologias
@@ -204,6 +205,7 @@ Todas as rotas de segmentos, questionários e briefings exigem sessão (401 sem 
 | `GET /api/briefings` | lista: cliente, empresa, segmento, status, situação do link, datas |
 | `POST /api/briefings` | cria: `{ clientName, companyName, email?, phone?, segmentSlug }` → 201 `{ briefing, publicLink: { url, expiresAt } }` |
 | `GET /api/briefings/:id` | detalhe, com o resumo do questionário enviado (versões e `contentHash`) |
+| `GET /api/briefings/:id/answers` | respostas para revisão, **somente leitura** (ver "Revisão das respostas") |
 | `POST /api/briefings/:id/link` | novo link (invalida o anterior); `{ "reopen": true }` é obrigatório para briefing já enviado |
 
 O link completo (`publicLink.url`) só é devolvido na criação e ao gerar um novo: o banco guarda apenas o hash do token.
@@ -345,12 +347,37 @@ troque só o título ou o rótulo. O seed sincroniza o banco: cria, atualiza e r
 
 - **Login** (`/login`): e-mail e senha. Sem sessão, qualquer página administrativa leva ao login e volta para onde
   estava depois de entrar. "Sair" encerra a sessão no servidor.
-- **Briefings** (`/briefings`): lista com empresa, cliente, segmento, data de criação e status.
+- **Briefings** (`/briefings`): lista com empresa, cliente, segmento, data e status; filtros por situação
+  (Aguardando análise, Em preenchimento, Aguardando o cliente, Expirados); enviados em destaque, com "Ver respostas".
 - **Novo briefing** (`/briefings/novo`): nome do cliente, empresa, e-mail e telefone (opcionais) e segmento.
-- **Detalhe** (`/briefings/:id`): dados do cliente, segmento, status, situação e validade do link, questionário
-  enviado; o link aparece (com "Copiar link") logo após criar ou gerar um novo. Briefing enviado só reabre com
-  confirmação.
+- **Detalhe** (`/briefings/:id`, aba "Visão geral"): dados do cliente, segmento, status, situação e validade do link,
+  questionário enviado e o espaço reservado para a análise de requisitos (próxima etapa, sem botão); o link aparece
+  (com "Copiar link") logo após criar ou gerar um novo. Briefing enviado só reabre com confirmação.
+- **Respostas** (`/briefings/:id/respostas`): ver "Revisão das respostas".
 - **Formulário do cliente** (`/responder#t=...`), sem login: ver abaixo.
+
+## Revisão das respostas
+
+Aba "Respostas" do briefing (`/briefings/:id/respostas`), **somente leitura**: não existe rota para alterar as
+respostas do cliente, e consultar não muda nada no registro.
+
+- Cabeçalho com cliente, empresa, e-mail, telefone, segmento, status e data de envio; resumo (respondidas, opcionais
+  em branco, pontos de atenção, perguntas não exibidas).
+- Respostas na ordem das seções do questionário enviado, com navegação lateral (computador) ou "Ir para a seção"
+  (celular). Seleção múltipla aparece como lista de opções; moeda, data, número e sim/não, formatados.
+- Filtros "Só pontos de atenção" e "Mostrar perguntas não exibidas ao cliente".
+- Briefing ainda não enviado mostra o rascunho, com aviso.
+
+**Leitura pelo snapshot:** as perguntas, opções e regras vêm do snapshot gravado no briefing, nunca do questionário
+atual. O mesmo motor de regras calcula, com as respostas finais, quais perguntas o cliente viu. Pergunta não exibida
+aparece como "Não exibida ao cliente" (com a regra que a esconderia), nunca como respondida.
+
+**Sinais objetivos** (não são julgamentos sobre a resposta): obrigatória sem resposta (dados antigos ou rascunho),
+opcional em branco (discreto), texto longo com menos de 5 palavras ("Resposta breve: pode valer pedir mais detalhes"),
+"Não sei informar" ("confirmar") e opção "Outro" marcada ("pode valer pedir detalhes").
+
+**Consistência:** o endpoint compara respostas e snapshot e lista, sem corrigir nada, respostas para perguntas que não
+estão no questionário, respostas guardadas para perguntas não exibidas e valores fora do formato da pergunta.
 
 ## Formulário do cliente
 

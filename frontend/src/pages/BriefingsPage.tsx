@@ -1,12 +1,15 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Badge } from '../components/Badge'
 import { ErrorMessage, Loading } from '../components/PageState'
 import { useAsync } from '../hooks/useAsync'
 import { fetchBriefings } from '../services/briefing.service'
-import { formatDate, STATUS_LABELS, STATUS_TONES } from '../utils/briefing'
+import { formatDate, LIST_FILTERS, STATUS_LABELS, STATUS_TONES, type ListFilter } from '../utils/briefing'
 
 export function BriefingsPage() {
   const { data, error, loading } = useAsync(fetchBriefings, [])
+  const [filtro, setFiltro] = useState<ListFilter>('todos')
+  const lista = (data ?? []).filter((b) => LIST_FILTERS[filtro].aceita(b.status))
 
   return (
     <section className="space-y-6">
@@ -28,21 +31,51 @@ export function BriefingsPage() {
         </div>
       )}
       {data && data.length > 0 && (
-        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white shadow-sm">
-          {data.map((b) => (
-            <li key={b.id}>
-              <Link to={`/briefings/${b.id}`} className="flex flex-col gap-2 p-4 hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="font-medium">{b.companyName}</p>
-                  <p className="text-sm text-slate-600">
-                    {b.clientName} · {b.segment?.name ?? 'Sem segmento'} · criado em {formatDate(b.createdAt)}
-                  </p>
-                </div>
-                <Badge tone={STATUS_TONES[b.status]}>{STATUS_LABELS[b.status]}</Badge>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div role="group" aria-label="Filtrar por situação" className="flex flex-wrap gap-2">
+            {(Object.keys(LIST_FILTERS) as ListFilter[]).map((f) => {
+              const total = data.filter((b) => LIST_FILTERS[f].aceita(b.status)).length
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={filtro === f}
+                  onClick={() => setFiltro(f)}
+                  className={`min-h-11 rounded-lg px-3 text-sm font-medium ring-1 ring-inset ${filtro === f ? 'bg-slate-900 text-white ring-slate-900' : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50'}`}
+                >
+                  {LIST_FILTERS[f].rotulo} <span className="tabular-nums opacity-70">({total})</span>
+                </button>
+              )
+            })}
+          </div>
+          {lista.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-600">Nenhum briefing nesta situação.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white shadow-sm">
+              {lista.map((b) => {
+                const enviado = b.status === 'SUBMITTED'
+                return (
+                  <li key={b.id} className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between ${enviado ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-transparent'}`}>
+                    <Link to={`/briefings/${b.id}`} className="min-w-0 flex-1 hover:underline">
+                      <p className="font-medium">{b.companyName}</p>
+                      <p className="text-sm text-slate-600">
+                        {b.clientName} · {b.segment?.name ?? 'Sem segmento'} · {enviado ? `enviado em ${formatDate(b.submittedAt)}` : `criado em ${formatDate(b.createdAt)}`}
+                      </p>
+                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={STATUS_TONES[b.status]}>{enviado ? 'Enviado · aguardando análise' : STATUS_LABELS[b.status]}</Badge>
+                      {(enviado || b.status === 'IN_PROGRESS') && (
+                        <Link to={`/briefings/${b.id}/respostas`} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 text-sm font-medium hover:bg-slate-50">
+                          {enviado ? 'Ver respostas' : 'Ver rascunho'}
+                        </Link>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </>
       )}
     </section>
   )

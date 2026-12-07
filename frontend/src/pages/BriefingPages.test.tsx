@@ -33,13 +33,28 @@ const preencher = (rotulo: string, valor: string) => fireEvent.change(screen.get
 describe('briefings', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('lista mostra empresa, cliente, segmento, data e status', async () => {
-    simularApi({ '/briefings': [{ ...DETALHE, status: 'SUBMITTED' }] })
+  it('lista mostra empresa, cliente, segmento, data e status; enviados em destaque, com atalho para as respostas', async () => {
+    simularApi({
+      '/briefings': [
+        { ...DETALHE, status: 'SUBMITTED', submittedAt: '2026-12-08T10:00:00.000Z' },
+        { ...DETALHE, id: '22222222-2222-2222-2222-222222222222', companyName: 'Loja da Bia', clientName: 'Bia', status: 'CREATED' },
+      ],
+    })
     abrirApp('/briefings')
-    const item = (await screen.findByText('Mercadinho da Ana')).closest('a')!
-    expect(item).toHaveAttribute('href', `/briefings/${DETALHE.id}`)
-    expect(item).toHaveTextContent('Ana Souza · Comércio · criado em 07/12/2026')
-    expect(within(item).getByText('Respostas enviadas')).toBeInTheDocument()
+    const item = (await screen.findByText('Mercadinho da Ana')).closest('li')!
+    expect(within(item).getByRole('link', { name: /Mercadinho da Ana/ })).toHaveAttribute('href', `/briefings/${DETALHE.id}`)
+    expect(item).toHaveTextContent('Ana Souza · Comércio · enviado em 08/12/2026')
+    expect(within(item).getByText('Enviado · aguardando análise')).toBeInTheDocument()
+    expect(within(item).getByRole('link', { name: 'Ver respostas' })).toHaveAttribute('href', `/briefings/${DETALHE.id}/respostas`)
+    const outro = screen.getByText('Loja da Bia').closest('li')!
+    expect(outro).toHaveTextContent('criado em 07/12/2026')
+    expect(within(outro).queryByRole('link', { name: /Ver/ })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Aguardando análise \(1\)/ }))
+    expect(screen.queryByText('Loja da Bia')).not.toBeInTheDocument()
+    expect(screen.getByText('Mercadinho da Ana')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Expirados \(0\)/ }))
+    expect(screen.getByText('Nenhum briefing nesta situação.')).toBeInTheDocument()
   })
 
   it('criação: valida no navegador, envia à API e mostra o link para copiar', async () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { Badge } from '../components/Badge'
+import { BriefingTabs } from '../components/BriefingTabs'
 import { CopyLink } from '../components/CopyLink'
 import { ErrorMessage, Loading } from '../components/PageState'
 import { useAsync } from '../hooks/useAsync'
@@ -58,8 +59,18 @@ export function BriefingDetailPage() {
         </div>
         <Badge tone={STATUS_TONES[b.status]}>{STATUS_LABELS[b.status]}</Badge>
       </div>
+      <BriefingTabs id={b.id} />
 
       {link && <CopyLink link={link} />}
+
+      {enviado && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+          <p className="text-sm text-emerald-950">O cliente enviou as respostas em {formatDate(b.submittedAt, true)}.</p>
+          <Link to={`/briefings/${b.id}/respostas`} className="inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800">
+            Ver respostas
+          </Link>
+        </div>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -83,6 +94,15 @@ export function BriefingDetailPage() {
             <div><dt className="text-slate-500">Perguntas respondidas</dt><dd>{b.answeredQuestions}</dd></div>
           </dl>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-5">
+        <h2 className="font-semibold">Análise de requisitos</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          {enviado
+            ? 'Este briefing aguarda análise. A análise das respostas com apoio de IA será adicionada numa próxima etapa e aparecerá aqui.'
+            : 'Disponível depois que o cliente enviar as respostas.'}
+        </p>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

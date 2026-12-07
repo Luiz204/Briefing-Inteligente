@@ -4,6 +4,7 @@ import { AppError } from "../utils/app-error.js";
 import { generateToken, hashToken } from "../utils/tokens.js";
 import type { BriefingRecord, BriefingRepository, BriefingStatus } from "./briefing.repository.js";
 import type { QuestionnaireService } from "./questionnaire.service.js";
+import { buildAnswersView } from "./briefing-answers.js";
 import { buildSnapshot, parseSnapshot, snapshotSummary } from "./snapshot.js";
 
 export interface BriefingOptions {
@@ -100,6 +101,32 @@ export function createBriefingService(repo: BriefingRepository, questionnaires: 
 
     async get(id: string) {
       return toDetail(await buscar(id));
+    },
+
+    /**
+     * Respostas para revisão (somente leitura), interpretadas pelo snapshot do briefing.
+     * Rascunhos também podem ser consultados: `status` indica se as respostas já foram enviadas.
+     */
+    async getAnswers(id: string) {
+      const b = await buscar(id);
+      const snapshot = parseSnapshot(b.questionnaireSnapshot);
+      const status = effectiveStatus(b, agora());
+      return {
+        briefing: {
+          id: b.id,
+          clientName: b.clientName,
+          companyName: b.companyName,
+          email: b.email,
+          phone: b.phone,
+          segment: b.segment ?? snapshot.segment,
+          status,
+          createdAt: b.createdAt.toISOString(),
+          startedAt: b.startedAt?.toISOString() ?? null,
+          submittedAt: b.submittedAt?.toISOString() ?? null,
+        },
+        snapshot: snapshotSummary(snapshot),
+        ...buildAnswersView(snapshot, b.answers),
+      };
     },
 
     /**

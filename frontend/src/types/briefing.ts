@@ -42,3 +42,49 @@ export interface NewBriefingInput {
   phone?: string
   segmentSlug: string
 }
+
+/* ---------- Revisão das respostas (GET /api/briefings/:id/answers) ---------- */
+export type AnswerFlag = 'REQUIRED_UNANSWERED' | 'OPTIONAL_UNANSWERED' | 'BRIEF_TEXT' | 'UNSURE' | 'OTHER_SELECTED' | 'INVALID_VALUE'
+
+export interface AnswerItem {
+  key: string
+  title: string
+  description: string | null
+  type: import('./questionnaire').QuestionType
+  required: boolean
+  options: import('./questionnaire').QuestionOption[] | null
+  showIf: import('./questionnaire').Condition | null
+  shown: boolean
+  answer: unknown
+  flags: AnswerFlag[]
+}
+
+export interface AnswerSection {
+  id: string
+  part: 'UNIVERSAL' | 'SEGMENT'
+  questionnaireTitle: string
+  key: string
+  title: string
+  description: string | null
+  shown: boolean
+  questions: AnswerItem[]
+}
+
+export interface BriefingAnswers {
+  briefing: {
+    id: string
+    clientName: string
+    companyName: string
+    email: string | null
+    phone: string | null
+    segment: { slug: string; name: string }
+    status: BriefingStatus
+    createdAt: string
+    startedAt: string | null
+    submittedAt: string | null
+  }
+  snapshot: BriefingDetail['questionnaire']
+  sections: AnswerSection[]
+  summary: { shown: number; answered: number; unansweredRequired: number; unansweredOptional: number; notShown: number; attention: number }
+  integrity: { consistent: boolean; issues: { question: string; code: string; message: string }[] }
+}
