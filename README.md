@@ -12,7 +12,8 @@ o administrador revisa e gera um documento técnico em PDF.
 | 1. Fundação técnica | concluída |
 | 2. Motor de questionários (estrutura, regras condicionais, consulta administrativa) | concluída |
 | 3. Login do administrador, briefings e links públicos (com a API de respostas) | concluída |
-| Formulário do cliente, IA, PDF | próximas etapas |
+| 4. Formulário adaptativo do cliente (etapas, regras, salvamento automático, revisão e envio) | concluída |
+| IA, PDF | próximas etapas |
 
 ## Tecnologias
 
@@ -54,11 +55,13 @@ briefing-inteligente/
 └─ frontend/
    └─ src/
       ├─ components/         RequireAuth (guarda das páginas), CopyLink, FormField, Badge, StatList, ...
+      │  └─ responder/       formulário do cliente: QuestionField (um campo para os 10 tipos), StepView,
+      │                      ProgressBar, SaveIndicator, ReviewView, Screens (apresentação, conclusão, erros)
       ├─ contexts/           AuthContext (administrador logado)
       ├─ pages/              Login, Briefings, NewBriefing, BriefingDetail, PublicBriefing (/responder),
       │                      Questionnaires, QuestionnaireDetail, Home (status), NotFound
       ├─ services/           api.ts (cliente HTTP), auth, briefing, public-briefing, questionnaire, health
-      ├─ hooks/              useApiHealth, useAsync
+      ├─ hooks/              useApiHealth, useAsync, useBriefingForm (estado do formulário do cliente)
       ├─ types/              tipos da API
       ├─ utils/              rótulos dos tipos e descrição das regras em português
       ├─ layouts/            MainLayout (cabeçalho e navegação)
@@ -207,16 +210,19 @@ O link completo (`publicLink.url`) só é devolvido na criação e ao gerar um n
 
 ### Link público (cliente, sem login)
 
-O token vai no cabeçalho `Authorization: Bearer <token>`. Limite de 120 requisições por IP a cada 15 minutos.
+O token vai no cabeçalho `Authorization: Bearer <token>`. Limites por IP a cada 15 minutos: 120 para abrir e enviar;
+600 para avaliar e salvar rascunho (chamados várias vezes durante o preenchimento).
 
 | Método e rota | Resposta |
 |---|---|
-| `GET /api/public/briefing` | `{ briefing: { clientName, companyName, segment, status, linkExpiresAt }, questionnaires, answers }`, a partir do snapshot |
-| `PUT /api/public/briefing/draft` | salva rascunho `{ answers }` (parcial; status vira `IN_PROGRESS`) |
+| `GET /api/public/briefing` | `{ briefing: { clientName, companyName, segment, status, linkExpiresAt }, questionnaires, answers, evaluation: { visibleQuestions, requiredQuestions } }`, a partir do snapshot e do rascunho salvo |
+| `POST /api/public/briefing/evaluate` | avalia `{ answers }` com o motor, **sem gravar**: `{ visibleQuestions, requiredQuestions, ignored, errors }` |
+| `PUT /api/public/briefing/draft` | salva rascunho `{ answers }`: grava as respostas válidas das perguntas visíveis (sem cobrar obrigatórias) e devolve `{ status, savedAt, savedAnswers, visibleQuestions, requiredQuestions, ignored, errors }`; valores inválidos ficam de fora e voltam em `errors`; status vira `IN_PROGRESS` |
 | `POST /api/public/briefing/submit` | envio final `{ answers }`: valida tudo com o motor; status vira `SUBMITTED` |
 
 Respostas de erro: 404 `LINK_NOT_FOUND` (token inválido ou substituído), 410 `LINK_EXPIRED`, 409 `BRIEFING_SUBMITTED`,
-422 `INVALID_ANSWERS` (pergunta fora do snapshot, valor inválido ou, no envio, obrigatória faltando), 429 `RATE_LIMITED`.
+422 `INVALID_ANSWERS` (pergunta fora do snapshot em qualquer rota; no envio, também valor inválido ou obrigatória
+faltando), 429 `RATE_LIMITED`.
 
 ### Erros
 
@@ -344,8 +350,34 @@ troque só o título ou o rótulo. O seed sincroniza o banco: cria, atualiza e r
 - **Detalhe** (`/briefings/:id`): dados do cliente, segmento, status, situação e validade do link, questionário
   enviado; o link aparece (com "Copiar link") logo após criar ou gerar um novo. Briefing enviado só reabre com
   confirmação.
-- **Link do cliente** (`/responder#t=...`): página pública que confere o link e mostra a situação. O formulário de
-  respostas entra na próxima etapa.
+- **Formulário do cliente** (`/responder#t=...`), sem login: ver abaixo.
+
+## Formulário do cliente
+
+1. **Apresentação**: "Olá, Ana!", nome da empresa, tempo estimado (cerca de 20 segundos por pergunta visível) e
+   "Começar" (ou "Continuar de onde parei", se já houver rascunho).
+2. **Etapas**: uma seção por vez (universal primeiro, depois o módulo do segmento), com título, descrição, perguntas
+   visíveis, progresso ("Etapa 3 de 14") e os botões Voltar e Continuar fixos embaixo. Etapas sem perguntas visíveis são
+   puladas; o total de etapas muda quando uma resposta abre ou fecha uma seção.
+3. **Revisão**: respostas por etapa, formatadas, com "Editar" que leva à etapa e depois volta à revisão.
+4. **Envio** e tela de agradecimento. Depois disso o link não aceita mais alterações.
+
+**Regras condicionais:** o navegador não avalia regras. A visibilidade vem sempre do motor do backend (na abertura,
+em `evaluate` e no retorno do rascunho). O formulário só chama `evaluate` quando muda uma resposta usada por alguma
+regra; perguntas que ficam escondidas somem da tela e a resposta delas é descartada.
+
+**Validação:** ao clicar em Continuar, o backend valida as perguntas da etapa (tipo e obrigatórias visíveis); as
+mensagens aparecem junto a cada campo e a etapa não avança. O envio final é validado de novo por completo; se algo
+falhar, o formulário leva à etapa com problema.
+
+**Salvamento automático:** 1,5 s depois da última alteração (uma requisição para várias teclas) e também ao avançar
+de etapa. O topo mostra "Salvando...", "Salvo às 14:32" ou o aviso de falha; em falha, as respostas continuam na tela e
+o formulário tenta de novo a cada 8 s e quando a conexão volta. Ao reabrir o link, o rascunho salvo é recuperado. Fechar
+a página com alterações não salvas pede confirmação do navegador.
+
+**Estados especiais:** link inválido, expirado ou já enviado, sem conexão (com "Tentar de novo") e erro genérico,
+sempre com mensagens simples, sem detalhes técnicos. Se o link expirar ou o briefing for enviado durante o
+preenchimento, o formulário é encerrado.
 
 ## Segurança
 
@@ -369,6 +401,8 @@ troque só o título ou o rótulo. O seed sincroniza o banco: cria, atualiza e r
   hashes ou dados do administrador. Respostas são validadas contra o snapshot: perguntas que não estão nele são
   recusadas.
 - Limite de requisições por IP; `Cache-Control: no-store`.
+- O formulário não grava respostas no navegador (nem em `localStorage`), não registra respostas em logs e não envia
+  dados a serviços externos.
 
 **Geral**
 

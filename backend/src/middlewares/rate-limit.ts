@@ -9,8 +9,10 @@ export interface RateLimitConfig {
 export const DEFAULT_RATE_LIMITS = {
   /** Tentativas de login por IP. */
   login: { windowMs: 15 * 60_000, limit: 10 },
-  /** Acessos ao link público por IP (inclui salvar rascunho). */
+  /** Abrir o link e enviar as respostas, por IP. */
   public: { windowMs: 15 * 60_000, limit: 120 },
+  /** Avaliar e salvar rascunho (o formulário chama várias vezes durante o preenchimento), por IP. */
+  publicWrite: { windowMs: 15 * 60_000, limit: 600 },
 } satisfies Record<string, RateLimitConfig>;
 
 export function createRateLimiter(cfg: RateLimitConfig) {

@@ -13,6 +13,9 @@ export function createPublicBriefingController(service: PublicBriefingService) {
     async open(req: Request, res: Response): Promise<void> {
       res.set("Cache-Control", "no-store").json(await service.open(tokenDa(req)));
     },
+    async evaluate(req: Request<unknown, unknown, { answers: Answers }>, res: Response): Promise<void> {
+      res.set("Cache-Control", "no-store").json(await service.evaluate(tokenDa(req), req.body.answers));
+    },
     async saveDraft(req: Request<unknown, unknown, { answers: Answers }>, res: Response): Promise<void> {
       res.set("Cache-Control", "no-store").json(await service.saveDraft(tokenDa(req), req.body.answers));
     },

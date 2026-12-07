@@ -39,6 +39,17 @@ export function createPublicBriefingService(repo: BriefingRepository, opts: { no
     throw new AppError("Algumas respostas não são válidas.", 422, "INVALID_ANSWERS", errors);
   }
 
+  /** Perguntas que não existem no snapshot: o cliente não pode alterar a estrutura do questionário. */
+  function recusarPerguntasDesconhecidas(errors: AnswerError[]): void {
+    const desconhecidas = errors.filter((e) => e.code === "UNKNOWN_QUESTION");
+    if (desconhecidas.length) recusar(desconhecidas);
+  }
+
+  /** Resultado do motor no formato devolvido ao formulário (sem as respostas, que o navegador já tem). */
+  function avaliacao(r: ReturnType<typeof validateAnswers>) {
+    return { visibleQuestions: r.visibleQuestions, requiredQuestions: r.requiredQuestions, ignored: r.ignored, errors: r.errors };
+  }
+
   return {
     /** Só o necessário para mostrar o questionário: sem id, e-mail, telefone, hashes ou dados do administrador. */
     async open(token: unknown) {
@@ -54,17 +65,36 @@ export function createPublicBriefingService(repo: BriefingRepository, opts: { no
         },
         questionnaires: snapshot.questionnaires.map((q) => ({ title: q.title, kind: q.kind, sections: q.sections })),
         answers: respostasSalvas(b),
+        // Perguntas visíveis com as respostas salvas, calculadas pelo motor (o formulário não reimplementa as regras).
+        evaluation: (({ visibleQuestions, requiredQuestions }) => ({ visibleQuestions, requiredQuestions }))(validar(b, respostasSalvas(b))),
       };
     },
 
-    /** Rascunho: aceita respostas parciais (sem cobrar obrigatórias), mas recusa perguntas inexistentes e valores inválidos. */
+    /** Avalia respostas em andamento, sem gravar: perguntas visíveis, obrigatórias visíveis e erros por pergunta. */
+    async evaluate(token: unknown, answers: Answers) {
+      const b = await abrirParaResponder(token);
+      const r = validar(b, answers);
+      recusarPerguntasDesconhecidas(r.errors);
+      return avaliacao(r);
+    },
+
+    /**
+     * Rascunho (salvamento automático): grava as respostas válidas das perguntas visíveis, sem cobrar obrigatórias.
+     * Valores inválidos (ex.: e-mail pela metade) não impedem salvar o resto: ficam de fora e voltam em `errors`.
+     * Perguntas que não existem no snapshot recusam o pedido inteiro (422).
+     */
     async saveDraft(token: unknown, answers: Answers) {
       const b = await abrirParaResponder(token);
       const r = validar(b, answers);
-      const graves = r.errors.filter((e) => e.code !== "REQUIRED");
-      if (graves.length) recusar(graves);
-      const salvo = await repo.update(b.id, { answers: r.answers, status: "IN_PROGRESS", startedAt: b.startedAt ?? agora() });
-      return { status: salvo.status, savedAnswers: Object.keys(r.answers).length, ignored: r.ignored };
+      recusarPerguntasDesconhecidas(r.errors);
+      const salvoEm = agora();
+      const salvo = await repo.update(b.id, { answers: r.answers, status: "IN_PROGRESS", startedAt: b.startedAt ?? salvoEm });
+      return {
+        status: salvo.status,
+        savedAt: salvoEm.toISOString(),
+        savedAnswers: Object.keys(r.answers).length,
+        ...avaliacao({ ...r, errors: r.errors.filter((e) => e.code !== "REQUIRED") }),
+      };
     },
 
     /** Envio final: valida tudo (tipos, opções, obrigatórias visíveis) com o motor e encerra o briefing. */

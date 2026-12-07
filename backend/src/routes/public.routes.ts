@@ -5,12 +5,12 @@ import { validate } from "../middlewares/validate.js";
 import { publicAnswersBodySchema } from "../schemas/briefing.schema.js";
 import type { PublicBriefingService } from "../services/public-briefing.service.js";
 
-export function publicRoutes(service: PublicBriefingService, limiter: RequestHandler): Router {
+export function publicRoutes(service: PublicBriefingService, limiter: RequestHandler, writeLimiter: RequestHandler): Router {
   const c = createPublicBriefingController(service);
   const router = Router();
-  router.use(limiter);
-  router.get("/briefing", c.open);
-  router.put("/briefing/draft", validate({ body: publicAnswersBodySchema }), c.saveDraft);
-  router.post("/briefing/submit", validate({ body: publicAnswersBodySchema }), c.submit);
+  router.get("/briefing", limiter, c.open);
+  router.post("/briefing/evaluate", writeLimiter, validate({ body: publicAnswersBodySchema }), c.evaluate);
+  router.put("/briefing/draft", writeLimiter, validate({ body: publicAnswersBodySchema }), c.saveDraft);
+  router.post("/briefing/submit", limiter, validate({ body: publicAnswersBodySchema }), c.submit);
   return router;
 }

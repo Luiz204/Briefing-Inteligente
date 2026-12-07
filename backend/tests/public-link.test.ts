@@ -54,8 +54,12 @@ describe("abrir o link", () => {
     expect(r.body.questionnaires.map((q: { title: string }) => q.title)).toEqual(["Questionário universal", "Comércio"]);
     expect(r.body.questionnaires[1].sections[5].questions[0]).toMatchObject({ key: "comercio.emite_documentos_fiscais", type: "SINGLE_CHOICE", required: true });
     expect(r.body.answers).toEqual({});
+    // Visibilidade inicial calculada pelo motor: condicionais escondidas até serem respondidas.
+    expect(r.body.evaluation.visibleQuestions).toContain("comercio.controla_estoque");
+    expect(r.body.evaluation.visibleQuestions).not.toContain("comercio.estoque_movimentacoes");
+    expect(r.body.evaluation.requiredQuestions).toContain("geral.nome_negocio");
     // Só estas chaves: nada de id, e-mail, telefone, hash ou dados do administrador.
-    expect(Object.keys(r.body).sort()).toEqual(["answers", "briefing", "questionnaires"]);
+    expect(Object.keys(r.body).sort()).toEqual(["answers", "briefing", "evaluation", "questionnaires"]);
     for (const q of r.body.questionnaires) expect(Object.keys(q).sort()).toEqual(["kind", "sections", "title"]);
     const corpo = JSON.stringify(r.body);
     expect(corpo).not.toContain(briefings.briefings[0]!.publicTokenHash);
@@ -107,21 +111,34 @@ describe("rascunho e envio das respostas", () => {
     const { cliente, admin, id } = await comBriefing();
     const r = await cliente.rascunho({ "geral.nome_negocio": "Mercadinho", "comercio.controla_estoque": false });
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ status: "IN_PROGRESS", savedAnswers: 2, ignored: [] });
+    expect(r.body).toMatchObject({ status: "IN_PROGRESS", savedAt: expect.any(String), savedAnswers: 2, ignored: [], errors: [] });
+    expect(r.body.visibleQuestions).not.toContain("comercio.estoque_movimentacoes"); // estoque = não
     expect((await cliente.abrir()).body.answers).toEqual({ "geral.nome_negocio": "Mercadinho", "comercio.controla_estoque": false });
     expect((await admin.get(`/api/briefings/${id}`)).body).toMatchObject({ status: "IN_PROGRESS", answeredQuestions: 2, startedAt: expect.any(String) });
   });
 
-  it("não aceita perguntas que não estão no snapshot nem valores inválidos (422), e não grava nada", async () => {
+  it("rascunho com pergunta fora do snapshot: 422 e nada é gravado (o cliente não altera a estrutura)", async () => {
     const { cliente, briefings } = await comBriefing();
-    const r = await cliente.rascunho({ "campo.inventado": "x", "geral.qtd_usuarios": "muitos" });
+    const r = await cliente.rascunho({ "campo.inventado": "x", "geral.nome_negocio": "Mercadinho" });
     expect(r.status).toBe(422);
     expect(r.body.error.code).toBe("INVALID_ANSWERS");
-    expect(r.body.error.details.map((e: { question: string; code: string }) => `${e.question}:${e.code}`)).toEqual(
-      expect.arrayContaining(["campo.inventado:UNKNOWN_QUESTION", "geral.qtd_usuarios:INVALID_VALUE"]),
-    );
+    expect(r.body.error.details).toEqual([{ question: "campo.inventado", code: "UNKNOWN_QUESTION", message: "pergunta inexistente neste questionário" }]);
     expect(briefings.briefings[0]!.answers).toBeNull();
     expect((await cliente.rascunho("não é objeto")).status).toBe(422);
+  });
+
+  it("rascunho com valor inválido grava as outras respostas e devolve o erro do campo (salvamento automático)", async () => {
+    const { cliente, briefings } = await comBriefing();
+    await cliente.rascunho({ "geral.contato_email": "ana@mercadinho.com.br" });
+    const r = await cliente.rascunho({ "geral.nome_negocio": "Mercadinho", "geral.contato_email": "ana@", "geral.qtd_usuarios": "muitos" });
+    expect(r.status).toBe(200);
+    expect(r.body.savedAnswers).toBe(1);
+    expect(r.body.errors).toEqual(expect.arrayContaining([
+      { question: "geral.contato_email", code: "INVALID_VALUE", message: "e-mail inválido" },
+      { question: "geral.qtd_usuarios", code: "INVALID_VALUE", message: "deve ser um número" },
+    ]));
+    expect(r.body.errors.some((e: { code: string }) => e.code === "REQUIRED")).toBe(false); // rascunho não cobra obrigatórias
+    expect(briefings.briefings[0]!.answers).toEqual({ "geral.nome_negocio": "Mercadinho" });
   });
 
   it("envio com obrigatórias faltando: 422 com a lista", async () => {
@@ -161,6 +178,36 @@ describe("rascunho e envio das respostas", () => {
   });
 });
 
+describe("avaliação das regras (POST /api/public/briefing/evaluate)", () => {
+  const avaliar = (ctx: Awaited<ReturnType<typeof comBriefing>>, answers: unknown) =>
+    request(ctx.app).post("/api/public/briefing/evaluate").set("Authorization", `Bearer ${ctx.token}`).send({ answers });
+
+  it("devolve as perguntas visíveis e obrigatórias pelo motor, sem gravar nada", async () => {
+    const ctx = await comBriefing();
+    const sim = await avaliar(ctx, { "comercio.controla_estoque": true });
+    expect(sim.status).toBe(200);
+    expect(sim.headers["cache-control"]).toBe("no-store");
+    expect(sim.body.visibleQuestions).toEqual(expect.arrayContaining(["comercio.estoque_dados_produto", "comercio.estoque_movimentacoes", "comercio.estoque_minimo"]));
+    expect(sim.body.requiredQuestions).toContain("comercio.estoque_movimentacoes");
+    expect(sim.body.errors).toContainEqual({ question: "comercio.estoque_movimentacoes", code: "REQUIRED", message: "resposta obrigatória" });
+    const nao = await avaliar(ctx, { "comercio.controla_estoque": false, "comercio.estoque_minimo": true });
+    expect(nao.body.visibleQuestions).not.toContain("comercio.estoque_minimo");
+    expect(nao.body.ignored).toEqual(["comercio.estoque_minimo"]);
+    expect(ctx.briefings.briefings[0]!.answers).toBeNull();
+    expect(ctx.briefings.briefings[0]!.status).toBe("CREATED");
+  });
+
+  it("recusa pergunta fora do snapshot e respeita link inválido, expirado e enviado", async () => {
+    const tempo = relogio();
+    const ctx = await comBriefing({ now: tempo.now });
+    expect((await avaliar(ctx, { "x.y": 1 })).status).toBe(422);
+    const semToken = await request(ctx.app).post("/api/public/briefing/evaluate").send({ answers: {} });
+    expect(semToken.status).toBe(404);
+    await ctx.cliente.enviar(COMPLETAS);
+    expect((await avaliar(ctx, {})).status).toBe(409);
+  });
+});
+
 describe("limite de requisições", () => {
   it("o link público responde 429 depois do limite por IP", async () => {
     const { cliente } = await comBriefing({ rateLimits: { public: { windowMs: 60_000, limit: 3 } } });
@@ -168,5 +215,12 @@ describe("limite de requisições", () => {
     const r = await cliente.abrir();
     expect(r.status).toBe(429);
     expect(r.body).toEqual({ error: { code: "RATE_LIMITED", message: "Muitas requisições. Aguarde alguns minutos e tente de novo." } });
+  });
+
+  it("avaliar e salvar rascunho têm limite próprio, separado de abrir e enviar", async () => {
+    const { cliente, app, token } = await comBriefing({ rateLimits: { public: { windowMs: 60_000, limit: 2 }, publicWrite: { windowMs: 60_000, limit: 3 } } });
+    for (let i = 0; i < 3; i++) expect((await cliente.rascunho({ "geral.nome_negocio": "M" })).status).toBe(200);
+    expect((await request(app).post("/api/public/briefing/evaluate").set("Authorization", `Bearer ${token}`).send({ answers: {} })).status).toBe(429);
+    expect((await cliente.abrir()).status).toBe(200); // abrir continua liberado
   });
 });

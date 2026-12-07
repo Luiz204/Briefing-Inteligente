@@ -42,7 +42,7 @@ export function apiRoutes(deps: RouteDeps): Router {
   const router = Router();
   router.use("/health", healthRoutes(deps.databasePing));
   router.use("/auth", authRoutes(auth, guard, createRateLimiter(limites.login)));
-  router.use("/public", publicRoutes(publico, createRateLimiter(limites.public)));
+  router.use("/public", publicRoutes(publico, createRateLimiter(limites.public), createRateLimiter(limites.publicWrite)));
   router.use("/segments", guard, segmentRoutes(questionarios));
   router.use("/questionnaires", guard, questionnaireRoutes(questionarios));
   router.use("/briefings", guard, briefingRoutes(briefings));
