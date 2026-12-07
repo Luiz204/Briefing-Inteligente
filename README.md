@@ -11,7 +11,8 @@ o administrador revisa e gera um documento técnico em PDF.
 |---|---|
 | 1. Fundação técnica | concluída |
 | 2. Motor de questionários (estrutura, regras condicionais, consulta administrativa) | concluída |
-| Links públicos, formulário do cliente, IA, PDF | próximas etapas |
+| 3. Login do administrador, briefings e links públicos (com a API de respostas) | concluída |
+| Formulário do cliente, IA, PDF | próximas etapas |
 
 ## Tecnologias
 
@@ -29,28 +30,34 @@ briefing-inteligente/
 ├─ docker-compose.yml        PostgreSQL local opcional (alternativa ao Neon)
 ├─ backend/
 │  ├─ prisma/
-│  │  ├─ schema.prisma       AdminUser, Segment, Briefing, Questionnaire, QuestionnaireSection, Question
+│  │  ├─ schema.prisma       AdminUser, AdminSession, Segment, Briefing, Questionnaire, QuestionnaireSection, Question
 │  │  ├─ migrations/         migrations versionadas
 │  │  └─ seed.ts             grava segmentos e questionários a partir de src/data
 │  ├─ prisma.config.ts       configuração do Prisma CLI (lê DIRECT_URL/DATABASE_URL do .env)
 │  ├─ src/
 │  │  ├─ config/             env.ts (variáveis validadas com Zod), database.ts (cliente Prisma)
 │  │  ├─ data/               segments.ts e questionnaires/ (conteúdo dos questionários)
-│  │  ├─ routes/             index.ts (monta /api), health, questionnaire (segmentos e questionários)
-│  │  ├─ controllers/        health, questionnaire
-│  │  ├─ services/           health; questionnaire-engine (motor), questionnaire.service/.repository/.types
-│  │  ├─ middlewares/        error-handler.ts, not-found.ts, validate.ts (Zod)
-│  │  ├─ schemas/            questionnaire.schema.ts (definições, regras, respostas), entradas das rotas
-│  │  ├─ utils/              app-error.ts
+│  │  ├─ routes/             index.ts (monta /api e define o que é público), health, auth, questionnaire,
+│  │  │                      briefing, public (link do cliente)
+│  │  ├─ controllers/        health, auth, questionnaire, briefing, public-briefing
+│  │  ├─ services/           questionnaire-engine (motor); questionnaire, auth, briefing e public-briefing
+│  │  │                      (serviço + repositório Prisma/memória); snapshot.ts
+│  │  ├─ middlewares/        error-handler, not-found, validate (Zod), require-admin (sessão),
+│  │  │                      same-origin (CSRF), rate-limit
+│  │  ├─ schemas/            questionnaire, snapshot, auth, briefing (Zod)
+│  │  ├─ scripts/            create-admin.ts (cadastro de administrador)
+│  │  ├─ utils/              app-error, tokens (geração e hash), password (Argon2id)
 │  │  ├─ generated/prisma/   cliente gerado (fora do Git)
 │  │  ├─ app.ts              monta o Express (testável sem abrir porta)
 │  │  └─ server.ts           sobe o servidor
-│  └─ tests/                 health, erros, ambiente, definições, motor e rotas dos questionários
+│  └─ tests/                 unidade e rotas (em memória) + integration/ (PostgreSQL real, opcional)
 └─ frontend/
    └─ src/
-      ├─ components/         StatusBadge, Badge, StatList, QuestionItem, ConditionRule, PageState
-      ├─ pages/              HomePage, QuestionnairesPage, QuestionnaireDetailPage, NotFoundPage
-      ├─ services/           api.ts (cliente HTTP), health e questionnaire
+      ├─ components/         RequireAuth (guarda das páginas), CopyLink, FormField, Badge, StatList, ...
+      ├─ contexts/           AuthContext (administrador logado)
+      ├─ pages/              Login, Briefings, NewBriefing, BriefingDetail, PublicBriefing (/responder),
+      │                      Questionnaires, QuestionnaireDetail, Home (status), NotFound
+      ├─ services/           api.ts (cliente HTTP), auth, briefing, public-briefing, questionnaire, health
       ├─ hooks/              useApiHealth, useAsync
       ├─ types/              tipos da API
       ├─ utils/              rótulos dos tipos e descrição das regras em português
@@ -76,6 +83,23 @@ npm run prisma:seed
 cd ..
 ```
 
+### Primeiro administrador
+
+Não há cadastro público nem senha padrão. Crie o administrador pelo comando, com os dados em variáveis de ambiente
+(no cmd do Windows, dentro de `backend`):
+
+```
+set ADMIN_NAME=Seu Nome
+set ADMIN_EMAIL=voce@feitoemcodigo.com.br
+set ADMIN_PASSWORD=uma-senha-longa-e-unica
+npm run admin:create
+set ADMIN_PASSWORD=
+```
+
+A senha precisa de pelo menos 12 caracteres. Se o e-mail já existir, o comando recusa; para trocar a senha (o que
+também encerra as sessões abertas), rode `npm run admin:create -- --reset-password`. Feche o terminal depois, para
+a senha não ficar na memória dele.
+
 Depois, em dois terminais:
 
 ```
@@ -85,7 +109,7 @@ npm run dev:frontend
 
 - API: http://localhost:3333/api/health
 - Frontend: http://localhost:5173 (o Vite repassa `/api` para o backend)
-- Questionários: http://localhost:5173/questionarios
+- Painel: http://localhost:5173 (pede login; depois mostra os briefings)
 
 Antes do `prisma:deploy`, preencha `backend\.env` com as URLs do Neon (Neon → projeto `briefing-inteligente` →
 **Connect**, banco `briefing_inteligente`):
@@ -108,6 +132,7 @@ duas variáveis.
 | backend | `npm run prisma:deploy` | aplica as migrations pendentes |
 | backend | `npm run prisma:seed` | grava segmentos e questionários de `src/data` (pode rodar de novo) |
 | backend | `npm run prisma:studio` | abre o Prisma Studio para ver os dados |
+| backend | `npm run admin:create` | cadastra um administrador (ver acima) |
 | backend | `npm start` | roda a API compilada |
 
 ## Variáveis de ambiente
@@ -120,7 +145,13 @@ duas variáveis.
 | `PORT` | `3333` | porta da API |
 | `DATABASE_URL` | — (obrigatória) | URL do PostgreSQL usada pela API (no Neon, a do pooler) |
 | `DIRECT_URL` | igual à `DATABASE_URL` | URL direta usada pelo Prisma CLI nas migrations (só no `prisma.config.ts`) |
-| `CORS_ORIGIN` | `http://localhost:5173` | origens liberadas, separadas por vírgula |
+| `CORS_ORIGIN` | `http://localhost:5173` | origens liberadas (CORS e verificação de origem), separadas por vírgula |
+| `PUBLIC_APP_URL` | `http://localhost:5173` | endereço do frontend; monta o link enviado ao cliente |
+| `SESSION_TTL_HOURS` | `12` | duração da sessão do administrador |
+| `PUBLIC_LINK_TTL_DAYS` | `30` | validade dos links públicos, em dias (`0` = sem prazo) |
+| `TRUST_PROXY` | `0` | atrás de proxy em produção, `1` (o limite de requisições passa a ver o IP real) |
+| `TEST_DATABASE_URL` | — | só para os testes de integração: banco de **testes** (branch `testes` do Neon) |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | — | só para `npm run admin:create` |
 
 `frontend/.env`: `VITE_API_URL` (base da API no navegador, padrão `/api`) e `API_PROXY_TARGET`
 (para onde o Vite repassa `/api` em desenvolvimento).
@@ -153,6 +184,40 @@ Resposta: `valid`, `visibleQuestions` (perguntas que aparecem com essas resposta
 (obrigatórias entre as visíveis), `answers` (respostas válidas, normalizadas), `ignored` (respostas de perguntas
 escondidas pelas regras, descartadas) e `errors` com `REQUIRED`, `INVALID_VALUE` ou `UNKNOWN_QUESTION`.
 
+### Autenticação
+
+| Método e rota | Acesso | Resposta |
+|---|---|---|
+| `POST /api/auth/login` | público, limite de 10 tentativas por IP a cada 15 min | `{ user }` e o cookie de sessão; 401 `INVALID_CREDENTIALS` |
+| `GET /api/auth/me` | sessão | `{ user }`; 401 `UNAUTHENTICATED` |
+| `POST /api/auth/logout` | público | 204; apaga a sessão no servidor e o cookie |
+
+Todas as rotas de segmentos, questionários e briefings exigem sessão (401 sem ela).
+
+### Briefings (administrativo)
+
+| Método e rota | Resposta |
+|---|---|
+| `GET /api/briefings` | lista: cliente, empresa, segmento, status, situação do link, datas |
+| `POST /api/briefings` | cria: `{ clientName, companyName, email?, phone?, segmentSlug }` → 201 `{ briefing, publicLink: { url, expiresAt } }` |
+| `GET /api/briefings/:id` | detalhe, com o resumo do questionário enviado (versões e `contentHash`) |
+| `POST /api/briefings/:id/link` | novo link (invalida o anterior); `{ "reopen": true }` é obrigatório para briefing já enviado |
+
+O link completo (`publicLink.url`) só é devolvido na criação e ao gerar um novo: o banco guarda apenas o hash do token.
+
+### Link público (cliente, sem login)
+
+O token vai no cabeçalho `Authorization: Bearer <token>`. Limite de 120 requisições por IP a cada 15 minutos.
+
+| Método e rota | Resposta |
+|---|---|
+| `GET /api/public/briefing` | `{ briefing: { clientName, companyName, segment, status, linkExpiresAt }, questionnaires, answers }`, a partir do snapshot |
+| `PUT /api/public/briefing/draft` | salva rascunho `{ answers }` (parcial; status vira `IN_PROGRESS`) |
+| `POST /api/public/briefing/submit` | envio final `{ answers }`: valida tudo com o motor; status vira `SUBMITTED` |
+
+Respostas de erro: 404 `LINK_NOT_FOUND` (token inválido ou substituído), 410 `LINK_EXPIRED`, 409 `BRIEFING_SUBMITTED`,
+422 `INVALID_ANSWERS` (pergunta fora do snapshot, valor inválido ou, no envio, obrigatória faltando), 429 `RATE_LIMITED`.
+
 ### Erros
 
 Todas as rotas respondem erros no mesmo formato:
@@ -166,6 +231,9 @@ Todas as rotas respondem erros no mesmo formato:
 | `VALIDATION_ERROR` | 422 | dados reprovados pelo Zod (middleware `validate`) |
 | `BAD_REQUEST` | 400 | JSON malformado, corpo grande demais (limite de 1 MB) |
 | `NOT_FOUND` | 404 | rota inexistente |
+| `UNAUTHENTICATED` | 401 | rota administrativa sem sessão válida |
+| `CSRF_REJECTED` | 403 | requisição que altera dados vinda de outra origem |
+| `RATE_LIMITED` | 429 | limite de requisições atingido |
 | `INTERNAL_ERROR` | 500 | erro inesperado (detalhes só em desenvolvimento) |
 
 Para erros de negócio, lance `new AppError(mensagem, status, código)` (`src/utils/app-error.ts`).
@@ -183,10 +251,10 @@ originais; a query validada fica em `res.locals.query` (no Express 5, `req.query
 
 | Modelo (tabela) | Campos |
 |---|---|
-| `AdminUser` (`admin_users`) | id (uuid), name, email (único), passwordHash, createdAt, updatedAt |
-| `Segment` (`segments`) | id (uuid), name (único), description (opcional), createdAt, updatedAt |
-| `Briefing` (`briefings`) | id (uuid), clientName, companyName, email, phone, segmentId → Segment, publicTokenHash (único), status, questionnaireSnapshot (JSON), answers (JSON), createdAt, updatedAt, submittedAt |
-
+| `AdminUser` (`admin_users`) | id (uuid), name, email (único), passwordHash (Argon2id), createdAt, updatedAt |
+| `AdminSession` (`admin_sessions`) | id, tokenHash (único, SHA-256 do token do cookie), adminUserId → AdminUser, expiresAt, createdAt |
+| `Segment` (`segments`) | id (uuid), slug (único), name (único), description (opcional), createdAt, updatedAt |
+| `Briefing` (`briefings`) | id (uuid), clientName, companyName, email, phone, segmentId → Segment, publicTokenHash (único), linkExpiresAt, status, questionnaireSnapshot (JSON), answers (JSON), createdAt, updatedAt, startedAt, submittedAt |
 | `Questionnaire` (`questionnaires`) | id, slug (único), title, description, kind (`UNIVERSAL` ou `SEGMENT`), segmentId → Segment (único: um módulo por segmento), version |
 | `QuestionnaireSection` (`questionnaire_sections`) | id, questionnaireId, key (única no questionário), title, description, order |
 | `Question` (`questions`) | id, sectionId, key (única em todos os questionários), title, description, type, required, order, options (JSON), showIf (JSON) |
@@ -194,13 +262,20 @@ originais; a query validada fica em `res.locals.query` (no Express 5, `req.query
 `Segment` ganhou `slug` (único e estável). Opções e regras condicionais ficam em JSON, validados com Zod
 (`src/schemas/questionnaire.schema.ts`) ao gravar (seed) e ao ler (repositório).
 
-Decisões da etapa 1 (ajustáveis nas próximas):
+Status do briefing: `CREATED` (aguardando o cliente), `IN_PROGRESS` (cliente salvou respostas), `SUBMITTED`
+(respostas enviadas) e `EXPIRED` (link vencido). O status mostrado considera a validade do link: um briefing aberto com
+link vencido aparece como `EXPIRED` (e é gravado assim no primeiro acesso ao link). Enviado ou expirado só volta a
+aceitar respostas com um novo link gerado pelo administrador (para enviado, com confirmação de reabertura).
 
-- `status` é um enum com `PENDING` (criado, aguardando o cliente), `IN_PROGRESS` (cliente respondendo) e
-  `SUBMITTED` (respostas enviadas).
-- `companyName`, `email`, `phone`, `segmentId`, `questionnaireSnapshot` e `answers` são opcionais: o briefing
-  pode ser criado antes de o cliente responder. Se um segmento for apagado, o briefing fica sem segmento.
-- Só o **hash** do token público fica no banco (`publicTokenHash`); o token em si irá apenas no link.
+`email`, `phone`, `answers` e as datas de início e envio são opcionais. Se um segmento for apagado, o briefing fica
+sem segmento (o snapshot continua com o nome dele).
+
+### Snapshot do questionário
+
+Na criação, o briefing guarda em `questionnaireSnapshot` uma cópia do questionário universal + módulo do segmento
+("Outros": só o universal): seções, perguntas, tipos, opções e regras, na ordem, com a versão de cada questionário e
+um `contentHash` (SHA-256 da estrutura). O link público e a validação das respostas usam **só** o snapshot, com o
+mesmo motor de regras: mudar um questionário depois não altera briefings já criados.
 - Segmentos (seed): Comércio, E-commerce, Salão de beleza e estética, Restaurante, Prestação de serviços, Clínica,
   Educação e Outros.
 
@@ -262,13 +337,49 @@ troque só o título ou o rótulo. O seed sincroniza o banco: cria, atualiza e r
   condicional em português ("Exibida quando «...» for «Sim»"), com filtros Todas / Obrigatórias / Opcionais /
   Condicionais.
 
-Ainda não há login de administrador: as telas e a API de consulta estão abertas (rodam localmente). A autenticação
-entra numa próxima etapa, antes de publicar a ferramenta.
+- **Login** (`/login`): e-mail e senha. Sem sessão, qualquer página administrativa leva ao login e volta para onde
+  estava depois de entrar. "Sair" encerra a sessão no servidor.
+- **Briefings** (`/briefings`): lista com empresa, cliente, segmento, data de criação e status.
+- **Novo briefing** (`/briefings/novo`): nome do cliente, empresa, e-mail e telefone (opcionais) e segmento.
+- **Detalhe** (`/briefings/:id`): dados do cliente, segmento, status, situação e validade do link, questionário
+  enviado; o link aparece (com "Copiar link") logo após criar ou gerar um novo. Briefing enviado só reabre com
+  confirmação.
+- **Link do cliente** (`/responder#t=...`): página pública que confere o link e mostra a situação. O formulário de
+  respostas entra na próxima etapa.
 
-## Segurança básica
+## Segurança
+
+**Administradores**
+- Senhas com Argon2id (19 MiB, 2 iterações; padrão recomendado pela OWASP). Login com a mesma resposta (e tempo
+  parecido) para e-mail inexistente e senha errada; limite de 10 tentativas por IP a cada 15 minutos.
+- Sessão no servidor: o cookie `bi_sessao` leva um token aleatório de 256 bits; o banco guarda só o SHA-256 dele. Logout
+  e troca de senha apagam a sessão, e ela expira em `SESSION_TTL_HOURS`.
+- Cookie `HttpOnly` (o JavaScript não lê), `SameSite=Strict`, `Path=/api` e `Secure` em produção.
+- CSRF: além do `SameSite=Strict`, requisições que alteram dados vindas de outra origem (`Origin` ou
+  `Sec-Fetch-Site: cross-site`) são recusadas com 403.
+- Sem cadastro público: administradores só pelo comando `admin:create`, sem senha padrão.
+
+**Links públicos**
+- Token de 256 bits (`crypto.randomBytes(32)`, base64url); o banco guarda só o SHA-256, que nunca aparece nas
+  respostas da API. Comparação do hash em tempo constante.
+- O token fica no fragmento do link (`/responder#t=...`): o navegador nunca envia o fragmento a servidores, então ele
+  não aparece em logs de acesso; a página o envia à API no cabeçalho `Authorization`.
+- Validade configurável (`PUBLIC_LINK_TTL_DAYS`); gerar um novo link invalida o anterior.
+- O link devolve só o necessário (nome do cliente e da empresa, segmento e o questionário), sem id, e-mail, telefone,
+  hashes ou dados do administrador. Respostas são validadas contra o snapshot: perguntas que não estão nele são
+  recusadas.
+- Limite de requisições por IP; `Cache-Control: no-store`.
+
+**Geral**
 
 - Helmet (cabeçalhos de segurança) e `X-Powered-By` desligado.
 - CORS só para as origens de `CORS_ORIGIN`.
 - Corpo JSON limitado a 1 MB.
 - Nenhuma credencial no código: tudo em `.env` (fora do Git), com modelos em `.env.example`.
 - O frontend tem `noindex` (ferramenta interna).
+
+## Testes
+
+`npm test` roda os testes do backend (unidade e rotas com repositórios em memória) e do frontend. Com
+`TEST_DATABASE_URL` definida em `backend/.env`, roda também `tests/integration/`, que exercita os repositórios Prisma
+num PostgreSQL real (use o branch `testes` do Neon, nunca o banco principal); os dados criados são apagados no fim.

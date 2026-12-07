@@ -1,18 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { routes } from '../routes'
+import { abrirApp, simularApi } from '../test/app'
 import { COMERCIO, SEGMENTOS, UNIVERSAL } from '../test/fixtures'
 
-function api(rotas: Record<string, unknown>) {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const caminho = String(url).replace(/^\/api/, '')
-    return caminho in rotas
-      ? new Response(JSON.stringify(rotas[caminho]), { status: 200 })
-      : new Response(JSON.stringify({ error: { code: 'QUESTIONNAIRE_NOT_FOUND', message: 'Questionário não encontrado: x' } }), { status: 404 })
-  }))
-}
-const abrir = (url: string) => render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [url] })} />)
+const api = (rotas: Record<string, unknown>) => simularApi(rotas)
+const abrir = abrirApp
 const resumo = (q: typeof UNIVERSAL) => ({ ...q, sections: undefined })
 
 describe('lista de questionários', () => {
@@ -57,7 +49,7 @@ describe('detalhe do questionário', () => {
   })
 
   it('mostra o erro da API para questionário inexistente', async () => {
-    api({})
+    api({ '/questionnaires/padaria': { status: 404, body: { error: { code: 'QUESTIONNAIRE_NOT_FOUND', message: 'Questionário não encontrado: padaria' } } } })
     abrir('/questionarios/padaria')
     expect(await screen.findByRole('alert')).toHaveTextContent('Questionário não encontrado')
   })

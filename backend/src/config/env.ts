@@ -12,6 +12,14 @@ export const envSchema = z.object({
     .string()
     .default("http://localhost:5173")
     .transform((v) => v.split(",").map((o) => o.trim()).filter(Boolean)),
+  /** Endereço do frontend, usado para montar o link público enviado ao cliente. */
+  PUBLIC_APP_URL: z.url().default("http://localhost:5173").transform((v) => v.replace(/\/$/, "")),
+  /** Duração da sessão do administrador, em horas. */
+  SESSION_TTL_HOURS: z.coerce.number().positive().max(24 * 30).default(12),
+  /** Validade dos links públicos, em dias (0 = sem prazo). */
+  PUBLIC_LINK_TTL_DAYS: z.coerce.number().int().min(0).max(365).default(30),
+  /** Atrás de proxy (Vercel, Nginx): quantos saltos confiar para obter o IP real. 0 = não confiar. */
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
 });
 
 export type Env = z.infer<typeof envSchema>;

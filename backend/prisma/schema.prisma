@@ -15,11 +15,27 @@ model AdminUser {
   id           String   @id @default(uuid()) @db.Uuid
   name         String
   email        String   @unique
-  passwordHash String   @map("password_hash")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  /// Hash Argon2id da senha. A senha nunca é guardada.
+  passwordHash String         @map("password_hash")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  sessions     AdminSession[]
 
   @@map("admin_users")
+}
+
+/// Sessão de administrador. O cookie leva um token aleatório; aqui fica só o hash (SHA-256) dele.
+model AdminSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  adminUserId String    @map("admin_user_id") @db.Uuid
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime  @map("expires_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([adminUserId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
 }
 
 /// Segmento de negócio atendido (Comércio, Restaurante, Clínica...).
@@ -37,11 +53,12 @@ model Segment {
   @@map("segments")
 }
 
-/// Situação do briefing no fluxo: criado -> cliente respondendo -> respostas enviadas.
+/// Situação do briefing: criado -> cliente respondendo -> respostas enviadas; ou link expirado.
 enum BriefingStatus {
-  PENDING
+  CREATED
   IN_PROGRESS
   SUBMITTED
+  EXPIRED
 
   @@map("briefing_status")
 }
@@ -50,24 +67,29 @@ enum BriefingStatus {
 model Briefing {
   id                    String         @id @default(uuid()) @db.Uuid
   clientName            String         @map("client_name")
-  companyName           String?        @map("company_name")
+  companyName           String         @map("company_name")
   email                 String?
   phone                 String?
   segmentId             String?        @map("segment_id") @db.Uuid
   segment               Segment?       @relation(fields: [segmentId], references: [id], onDelete: SetNull)
   /// Hash do token do link público. O token em si nunca é guardado.
   publicTokenHash       String         @unique @map("public_token_hash")
-  status                BriefingStatus @default(PENDING)
+  /// Validade do link público (nula = sem prazo).
+  linkExpiresAt         DateTime?      @map("link_expires_at")
+  status                BriefingStatus @default(CREATED)
   /// Estrutura das perguntas que o cliente recebeu, preservada mesmo se o questionário mudar depois.
   questionnaireSnapshot Json?          @map("questionnaire_snapshot")
-  /// Respostas do cliente.
+  /// Respostas do cliente (rascunho enquanto IN_PROGRESS; definitivas depois de SUBMITTED).
   answers               Json?
+  /// Quando o cliente salvou a primeira resposta.
+  startedAt             DateTime?      @map("started_at")
   createdAt             DateTime       @default(now()) @map("created_at")
   updatedAt             DateTime       @updatedAt @map("updated_at")
   submittedAt           DateTime?      @map("submitted_at")
 
   @@index([segmentId])
   @@index([status])
+  @@index([createdAt])
   @@map("briefings")
 }
 

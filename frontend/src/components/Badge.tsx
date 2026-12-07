@@ -3,6 +3,7 @@ const TONS = {
   azul: 'bg-sky-50 text-sky-800 ring-sky-600/20',
   vermelho: 'bg-rose-50 text-rose-800 ring-rose-600/20',
   ambar: 'bg-amber-50 text-amber-900 ring-amber-600/20',
+  verde: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
 } as const
 
 interface BadgeProps {

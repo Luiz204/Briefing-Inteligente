@@ -2,9 +2,18 @@
 import { createApp } from "./app.js";
 import { prisma } from "./config/database.js";
 import { env } from "./config/env.js";
+import { PrismaAuthRepository } from "./services/auth.repository.js";
+import { PrismaBriefingRepository } from "./services/briefing.repository.js";
 import { PrismaQuestionnaireRepository } from "./services/questionnaire.repository.js";
 
-const app = createApp({ questionnaireRepository: new PrismaQuestionnaireRepository(prisma) });
+const app = createApp({
+  questionnaireRepository: new PrismaQuestionnaireRepository(prisma),
+  authRepository: new PrismaAuthRepository(prisma),
+  briefingRepository: new PrismaBriefingRepository(prisma),
+  sessionTtlMs: env.SESSION_TTL_HOURS * 3_600_000,
+  linkTtlDays: env.PUBLIC_LINK_TTL_DAYS,
+  publicAppUrl: env.PUBLIC_APP_URL,
+});
 const server = app.listen(env.PORT, () => {
   console.log(`API do Briefing Inteligente em http://localhost:${env.PORT}/api (${env.NODE_ENV})`);
 });

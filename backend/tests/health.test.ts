@@ -1,10 +1,10 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { appDeTeste } from "./helpers.js";
 
 describe("GET /api/health", () => {
   it("responde 200 com o banco disponível", async () => {
-    const app = appDeTeste();
+    const app = await appDeTeste();
     const res = await request(app).get("/api/health");
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ status: "ok", database: "up" });
@@ -13,7 +13,7 @@ describe("GET /api/health", () => {
   });
 
   it("responde 503 (degraded) quando o banco está fora", async () => {
-    const app = appDeTeste(async () => { throw new Error("sem conexão"); });
+    const app = await appDeTeste(async () => { throw new Error("sem conexão"); });
     const res = await request(app).get("/api/health");
     expect(res.status).toBe(503);
     expect(res.body).toMatchObject({ status: "degraded", database: "down" });
@@ -21,7 +21,8 @@ describe("GET /api/health", () => {
 });
 
 describe("segurança básica", () => {
-  const app = appDeTeste();
+  let app: Awaited<ReturnType<typeof appDeTeste>>;
+  beforeAll(async () => { app = await appDeTeste(); });
 
   it("envia cabeçalhos do helmet e esconde o X-Powered-By", async () => {
     const res = await request(app).get("/api/health");

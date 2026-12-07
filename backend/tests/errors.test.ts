@@ -1,6 +1,6 @@
 import express from "express";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { appDeTeste } from "./helpers.js";
 import { errorHandler } from "../src/middlewares/error-handler.js";
@@ -8,7 +8,8 @@ import { validate } from "../src/middlewares/validate.js";
 import { AppError } from "../src/utils/app-error.js";
 
 describe("tratamento centralizado de erros", () => {
-  const app = appDeTeste();
+  let app: Awaited<ReturnType<typeof appDeTeste>>;
+  beforeAll(async () => { app = await appDeTeste(); });
 
   it("rota inexistente: 404 no formato padrão", async () => {
     const res = await request(app).get("/api/nao-existe");
