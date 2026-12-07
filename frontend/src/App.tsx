@@ -1,10 +1,8 @@
-import { MainLayout } from './layouts/MainLayout'
-import { HomePage } from './pages/HomePage'
+import { createBrowserRouter, RouterProvider } from 'react-router'
+import { routes } from './routes'
+
+const router = createBrowserRouter(routes)
 
 export default function App() {
-  return (
-    <MainLayout>
-      <HomePage />
-    </MainLayout>
-  )
+  return <RouterProvider router={router} />
 }

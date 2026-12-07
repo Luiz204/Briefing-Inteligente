@@ -24,12 +24,15 @@ model AdminUser {
 
 /// Segmento de negócio atendido (Comércio, Restaurante, Clínica...).
 model Segment {
-  id          String     @id @default(uuid()) @db.Uuid
-  name        String     @unique
-  description String?
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
-  briefings   Briefing[]
+  id            String         @id @default(uuid()) @db.Uuid
+  /// Identificador estável usado nas URLs e no seed (ex.: "comercio").
+  slug          String         @unique
+  name          String         @unique
+  description   String?
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  briefings     Briefing[]
+  questionnaire Questionnaire?
 
   @@map("segments")
 }
@@ -66,4 +69,90 @@ model Briefing {
   @@index([segmentId])
   @@index([status])
   @@map("briefings")
+}
+
+/// Parte A (universal, para qualquer negócio) ou Parte B (módulo de um segmento).
+enum QuestionnaireKind {
+  UNIVERSAL
+  SEGMENT
+
+  @@map("questionnaire_kind")
+}
+
+/// Tipos de resposta suportados pelo motor de questionários.
+enum QuestionType {
+  SHORT_TEXT
+  LONG_TEXT
+  NUMBER
+  CURRENCY
+  BOOLEAN
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  DATE
+  EMAIL
+  PHONE
+
+  @@map("question_type")
+}
+
+/// Questionário: o universal ou o módulo específico de um segmento.
+model Questionnaire {
+  id          String                 @id @default(uuid()) @db.Uuid
+  /// Identificador estável (ex.: "universal", "comercio").
+  slug        String                 @unique
+  title       String
+  description String?
+  kind        QuestionnaireKind
+  /// Segmento do módulo (nulo no questionário universal). Um módulo por segmento.
+  segmentId   String?                @unique @map("segment_id") @db.Uuid
+  segment     Segment?               @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  /// Versão do conteúdo, definida no arquivo do questionário.
+  version     Int                    @default(1)
+  sections    QuestionnaireSection[]
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+
+  @@map("questionnaires")
+}
+
+/// Seção (etapa) de um questionário.
+model QuestionnaireSection {
+  id              String        @id @default(uuid()) @db.Uuid
+  questionnaireId String        @map("questionnaire_id") @db.Uuid
+  questionnaire   Questionnaire @relation(fields: [questionnaireId], references: [id], onDelete: Cascade)
+  key             String
+  title           String
+  description     String?
+  order           Int
+  questions       Question[]
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  @@unique([questionnaireId, key])
+  @@index([questionnaireId, order])
+  @@map("questionnaire_sections")
+}
+
+/// Pergunta. Opções e regra condicional ficam em JSON, validados com Zod (src/schemas/questionnaire.schema.ts).
+model Question {
+  id          String               @id @default(uuid()) @db.Uuid
+  sectionId   String               @map("section_id") @db.Uuid
+  section     QuestionnaireSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  /// Identificador estável da pergunta, único em todos os questionários (ex.: "comercio.controla_estoque").
+  /// As respostas são gravadas por esta chave.
+  key         String               @unique
+  title       String
+  description String?
+  type        QuestionType
+  required    Boolean              @default(false)
+  order       Int
+  /// Alternativas [{ value, label }] para seleção única ou múltipla.
+  options     Json?
+  /// Regra condicional de exibição (nula = sempre exibida).
+  showIf      Json?                @map("show_if")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+
+  @@index([sectionId, order])
+  @@map("questions")
 }

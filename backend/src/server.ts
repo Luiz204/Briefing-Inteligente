@@ -2,8 +2,9 @@
 import { createApp } from "./app.js";
 import { prisma } from "./config/database.js";
 import { env } from "./config/env.js";
+import { PrismaQuestionnaireRepository } from "./services/questionnaire.repository.js";
 
-const app = createApp();
+const app = createApp({ questionnaireRepository: new PrismaQuestionnaireRepository(prisma) });
 const server = app.listen(env.PORT, () => {
   console.log(`API do Briefing Inteligente em http://localhost:${env.PORT}/api (${env.NODE_ENV})`);
 });

@@ -7,7 +7,7 @@ import { errorHandler } from "./middlewares/error-handler.js";
 import { notFound } from "./middlewares/not-found.js";
 import { apiRoutes, type RouteDeps } from "./routes/index.js";
 
-export function createApp(deps: RouteDeps = {}): Express {
+export function createApp(deps: RouteDeps): Express {
   const app = express();
 
   app.disable("x-powered-by");
