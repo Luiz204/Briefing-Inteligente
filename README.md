@@ -14,7 +14,8 @@ o administrador revisa e gera um documento técnico em PDF.
 | 3. Login do administrador, briefings e links públicos (com a API de respostas) | concluída |
 | 4. Formulário adaptativo do cliente (etapas, regras, salvamento automático, revisão e envio) | concluída |
 | 5. Revisão das respostas pelo administrador (somente leitura) | concluída |
-| IA, PDF | próximas etapas |
+| 6. Análise com IA e geração de requisitos técnicos (com revisão do administrador) | concluída |
+| PDF | próxima etapa |
 
 ## Tecnologias
 
@@ -156,6 +157,12 @@ duas variáveis.
 | `TRUST_PROXY` | `0` | atrás de proxy em produção, `1` (o limite de requisições passa a ver o IP real) |
 | `TEST_DATABASE_URL` | — | só para os testes de integração: banco de **testes** (branch `testes` do Neon) |
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | — | só para `npm run admin:create` |
+| `ANTHROPIC_API_KEY` | — | chave da API da Anthropic (só no backend). Sem ela a API sobe, mas a análise falha com "IA não configurada" |
+| `AI_PROVIDER` | `anthropic` | provedor de IA (camada `src/services/ai/`; outros provedores entram implementando `AiProvider`) |
+| `AI_MODEL` | `claude-opus-5-5` | modelo usado na análise |
+| `AI_EFFORT` | `high` | esforço de raciocínio do modelo |
+| `AI_MAX_TOKENS` | `32000` | limite de tokens da resposta |
+| `AI_TIMEOUT_MS` | `300000` | tempo máximo de uma análise (5 min); depois disso ela é marcada como falha |
 
 `frontend/.env`: `VITE_API_URL` (base da API no navegador, padrão `/api`) e `API_PROXY_TARGET`
 (para onde o Vite repassa `/api` em desenvolvimento).
@@ -266,6 +273,8 @@ originais; a query validada fica em `res.locals.query` (no Express 5, `req.query
 | `Questionnaire` (`questionnaires`) | id, slug (único), title, description, kind (`UNIVERSAL` ou `SEGMENT`), segmentId → Segment (único: um módulo por segmento), version |
 | `QuestionnaireSection` (`questionnaire_sections`) | id, questionnaireId, key (única no questionário), title, description, order |
 | `Question` (`questions`) | id, sectionId, key (única em todos os questionários), title, description, type, required, order, options (JSON), showIf (JSON) |
+| `BriefingAnalysis` (`briefing_analyses`) | id, briefingId → Briefing, version (única por briefing), status (`PROCESSING`, `COMPLETED`, `FAILED`), provider, model, result (JSON validado), review (JSON da revisão), reviewedAt, reviewedById → AdminUser, inputHash (SHA-256 do contexto enviado), usage (tokens, duração, avisos da validação), errorCode, errorMessage, startedAt, completedAt |
+| `BriefingCorrection` (`briefing_corrections`) | id, briefingId → Briefing, questionKey (opcional), text, createdById → AdminUser, createdAt |
 
 `Segment` ganhou `slug` (único e estável). Opções e regras condicionais ficam em JSON, validados com Zod
 (`src/schemas/questionnaire.schema.ts`) ao gravar (seed) e ao ler (repositório).
@@ -347,13 +356,15 @@ troque só o título ou o rótulo. O seed sincroniza o banco: cria, atualiza e r
 
 - **Login** (`/login`): e-mail e senha. Sem sessão, qualquer página administrativa leva ao login e volta para onde
   estava depois de entrar. "Sair" encerra a sessão no servidor.
-- **Briefings** (`/briefings`): lista com empresa, cliente, segmento, data e status; filtros por situação
-  (Aguardando análise, Em preenchimento, Aguardando o cliente, Expirados); enviados em destaque, com "Ver respostas".
+- **Briefings** (`/briefings`): lista com empresa, cliente, segmento, data e status; para os enviados, a situação da
+  análise (Aguardando análise, Análise em andamento, Análise concluída · revisar, Análise com falha, Análise revisada).
+  Filtros: Aguardando análise, Análise para revisar, Revisados, Em preenchimento, Aguardando o cliente, Expirados.
 - **Novo briefing** (`/briefings/novo`): nome do cliente, empresa, e-mail e telefone (opcionais) e segmento.
 - **Detalhe** (`/briefings/:id`, aba "Visão geral"): dados do cliente, segmento, status, situação e validade do link,
-  questionário enviado e o espaço reservado para a análise de requisitos (próxima etapa, sem botão); o link aparece
+  questionário enviado e atalho "Abrir análise"; o link aparece
   (com "Copiar link") logo após criar ou gerar um novo. Briefing enviado só reabre com confirmação.
 - **Respostas** (`/briefings/:id/respostas`): ver "Revisão das respostas".
+- **Análise de requisitos** (`/briefings/:id/analise`): ver "Análise com IA".
 - **Formulário do cliente** (`/responder#t=...`), sem login: ver abaixo.
 
 ## Revisão das respostas
@@ -378,6 +389,68 @@ opcional em branco (discreto), texto longo com menos de 5 palavras ("Resposta br
 
 **Consistência:** o endpoint compara respostas e snapshot e lista, sem corrigir nada, respostas para perguntas que não
 estão no questionário, respostas guardadas para perguntas não exibidas e valores fora do formato da pergunta.
+
+## Análise com IA
+
+Aba "Análise de requisitos" do briefing. Disponível depois que o cliente envia as respostas.
+
+**Fluxo:** "Iniciar análise" → a API cria a versão N com status `PROCESSING` e responde na hora (202); a análise roda
+em segundo plano e a página consulta a situação a cada 3 s. Termina como `COMPLETED` (resultado validado) ou `FAILED`
+(com mensagem compreensível e "Tentar novamente"). "Nova análise" cria a versão N+1; as anteriores continuam no
+histórico (seletor de versão). Não é possível iniciar outra enquanto uma está em andamento; uma execução que passe do
+tempo limite (ex.: servidor reiniciado) é marcada como falha.
+
+**O que é enviado à IA** (`src/services/analysis/context.ts`): nome da empresa, segmento e, por seção do snapshot, cada
+pergunta exibida ao cliente com a chave, o título e a resposta legível (rótulos das opções, Sim/Não, moeda, data),
+mais a lista de perguntas sem resposta, os sinais objetivos da revisão (resposta breve, "Não sei", "Outro") e as
+correções do administrador. **Não vão:** nome da pessoa, e-mail, telefone (perguntas de contato são excluídas e
+e-mails, telefones, CPF e CNPJ escritos em textos livres são mascarados), ids, tokens, hashes, dados de sessão ou do
+administrador. As perguntas vêm do snapshot do briefing, nunca do questionário atual.
+
+**Proteção contra instruções nas respostas:** as respostas vão como JSON dentro de `<briefing>...</briefing>`, com `<`
+escapado (uma resposta não consegue fechar o bloco). O prompt de sistema (`prompt.ts`) diz que tudo ali é dado do
+cliente, nunca instrução, e manda ignorar pedidos para mudar regras, revelar o prompt ou alterar o formato. Mesmo
+assim, a saída só é aceita depois da validação abaixo.
+
+**Saída estruturada e validação** (`src/schemas/analysis.schema.ts`, `validate.ts`): o provedor recebe o schema Zod
+como formato obrigatório (JSON Schema); a resposta é validada de novo com Zod. Grupos: resumo executivo, diagnóstico,
+requisitos funcionais (RF-001...) e não funcionais (RNF-), regras de negócio (RN-), integrações (INT-), módulos
+sugeridos (MOD-), riscos e dependências (RISCO-), pendências (PEND-) e perguntas complementares (PERG-). Cada
+informação tem classificação (**Confirmado**, dito pelo cliente; **Inferido**; **Sugestão da IA**; **Pendente**) e
+as fontes (chave da pergunta + trecho da resposta). A validação remove fontes que não correspondem a uma pergunta
+respondida (ou correção), rebaixa "Confirmado" sem fonte válida para "Inferido" e renumera ids repetidos; cada ajuste
+fica registrado e aparece na tela. Resposta fora do formato, recusa, resposta cortada, tempo esgotado, falha de
+conexão ou chave inválida viram `FAILED` com código (`INVALID_RESPONSE`, `REFUSED`, `TIMEOUT`, `UNAVAILABLE`,
+`CONFIGURATION`) e mensagem sem detalhes técnicos.
+
+**Limites da IA:** o prompt proíbe definir preço, orçamento, prazo de entrega ou escopo comercial, inventar
+funcionalidades como pedidas pelo cliente, pedir ou registrar dados de pacientes, e transformar sugestão em fato.
+Prioridades são sugestões, com justificativa. Nada é aprovado automaticamente.
+
+**Revisão do administrador:** cada item pode ser aprovado, rejeitado, editado (nome, descrição, justificativa,
+prioridade etc.) e anotado. A revisão fica em `review`, separada do `result` gravado pela IA (o texto original continua
+visível em "Ver texto original da IA") e das respostas do cliente, que nunca mudam. "Concluir revisão" marca a análise
+como revisada (bloqueia alterações até "Reabrir revisão").
+
+**Correções:** o administrador registra correções ou complementos (opcionalmente ligados a uma pergunta). Ficam em
+tabela própria e entram nas próximas análises como `correcao.N`, identificadas como informação do administrador.
+
+**Logs:** só ids, versão, status, código de erro, duração e contagem de tokens; nunca respostas ou o conteúdo enviado.
+
+| Método e rota (autenticadas) | Resposta |
+|---|---|
+| `GET /api/briefings/:id/analyses` | `{ state, analyses }` (versões, da mais nova para a mais antiga) |
+| `POST /api/briefings/:id/analyses` | inicia uma análise (202); 409 `BRIEFING_NOT_SUBMITTED` ou `ANALYSIS_IN_PROGRESS` |
+| `GET /api/briefings/:id/analyses/:analysisId` | versão com `result`, `review`, `validationWarnings` e `sourceTitles` (títulos das perguntas citadas) |
+| `PATCH /api/briefings/:id/analyses/:analysisId/items/:itemId` | `{ decision?, edits?, note? }` de um item; 409 se a revisão estiver concluída |
+| `PUT /api/briefings/:id/analyses/:analysisId/review` | `{ reviewed, generalNote? }`: conclui ou reabre a revisão |
+| `GET`/`POST /api/briefings/:id/corrections` | lista / registra correção `{ questionKey?, text }` |
+
+A lista `GET /api/briefings` passou a trazer `analysisState` (`NOT_ANALYZED`, `PROCESSING`, `COMPLETED`, `FAILED`,
+`REVIEWED`), independente do `status` de envio.
+
+**Testes:** a suíte nunca chama a API real; usa `tests/fake-ai.ts` (provedor simulado) e um cliente Anthropic falso
+para o adaptador.
 
 ## Formulário do cliente
 
@@ -436,7 +509,8 @@ preenchimento, o formulário é encerrado.
 - Helmet (cabeçalhos de segurança) e `X-Powered-By` desligado.
 - CORS só para as origens de `CORS_ORIGIN`.
 - Corpo JSON limitado a 1 MB.
-- Nenhuma credencial no código: tudo em `.env` (fora do Git), com modelos em `.env.example`.
+- Nenhuma credencial no código: tudo em `.env` (fora do Git), com modelos em `.env.example`. A chave da IA fica só
+  no backend; o navegador nunca a recebe.
 - O frontend tem `noindex` (ferramenta interna).
 
 ## Testes

@@ -4,6 +4,9 @@
 import { Router } from "express";
 import { createRateLimiter, DEFAULT_RATE_LIMITS, type RateLimitConfig } from "../middlewares/rate-limit.js";
 import { requireAdmin } from "../middlewares/require-admin.js";
+import type { AiProvider } from "../services/ai/provider.js";
+import type { AnalysisRepository } from "../services/analysis/analysis.repository.js";
+import { createAnalysisService, type AnalysisService } from "../services/analysis/analysis.service.js";
 import type { AuthRepository } from "../services/auth.repository.js";
 import { createAuthService } from "../services/auth.service.js";
 import type { BriefingRepository } from "../services/briefing.repository.js";
@@ -23,6 +26,12 @@ export interface RouteDeps {
   questionnaireRepository: QuestionnaireRepository;
   authRepository: AuthRepository;
   briefingRepository: BriefingRepository;
+  analysisRepository: AnalysisRepository;
+  aiProvider: AiProvider;
+  aiTimeoutMs: number;
+  /** Recebe o serviço de análise criado (para os testes esperarem as execuções em segundo plano). */
+  onAnalysisService?: (s: AnalysisService) => void;
+  log?: (msg: string) => void;
   sessionTtlMs: number;
   linkTtlDays: number;
   publicAppUrl: string;
@@ -35,7 +44,17 @@ export function apiRoutes(deps: RouteDeps): Router {
   const limites = { ...DEFAULT_RATE_LIMITS, ...deps.rateLimits };
   const auth = createAuthService(deps.authRepository, { sessionTtlMs: deps.sessionTtlMs, ...relogio });
   const questionarios = createQuestionnaireService(deps.questionnaireRepository);
-  const briefings = createBriefingService(deps.briefingRepository, questionarios, { linkTtlDays: deps.linkTtlDays, publicAppUrl: deps.publicAppUrl, ...relogio });
+  const analises = createAnalysisService(
+    { briefings: deps.briefingRepository, analyses: deps.analysisRepository, provider: deps.aiProvider },
+    { timeoutMs: deps.aiTimeoutMs, ...relogio, ...(deps.log ? { log: deps.log } : {}) },
+  );
+  deps.onAnalysisService?.(analises);
+  const briefings = createBriefingService(deps.briefingRepository, questionarios, {
+    linkTtlDays: deps.linkTtlDays,
+    publicAppUrl: deps.publicAppUrl,
+    analysisStates: (ids) => analises.states(ids),
+    ...relogio,
+  });
   const publico = createPublicBriefingService(deps.briefingRepository, relogio);
   const guard = requireAdmin(auth);
 
@@ -45,6 +64,6 @@ export function apiRoutes(deps: RouteDeps): Router {
   router.use("/public", publicRoutes(publico, createRateLimiter(limites.public), createRateLimiter(limites.publicWrite)));
   router.use("/segments", guard, segmentRoutes(questionarios));
   router.use("/questionnaires", guard, questionnaireRoutes(questionarios));
-  router.use("/briefings", guard, briefingRoutes(briefings));
+  router.use("/briefings", guard, briefingRoutes(briefings, analises));
   return router;
 }

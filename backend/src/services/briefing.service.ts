@@ -12,6 +12,8 @@ export interface BriefingOptions {
   linkTtlDays: number;
   /** Endereço do frontend (onde fica a página /responder). */
   publicAppUrl: string;
+  /** Situação da análise por IA de cada briefing (lista). */
+  analysisStates?: (ids: string[]) => Promise<Map<string, string>>;
   now?: () => Date;
 }
 
@@ -96,7 +98,9 @@ export function createBriefingService(repo: BriefingRepository, questionnaires: 
     },
 
     async list() {
-      return (await repo.list()).map(toSummary);
+      const lista = await repo.list();
+      const estados = opts.analysisStates ? await opts.analysisStates(lista.map((b) => b.id)) : new Map<string, string>();
+      return lista.map((b) => ({ ...toSummary(b), analysisState: estados.get(b.id) ?? "NOT_ANALYZED" }));
     },
 
     async get(id: string) {

@@ -4,7 +4,10 @@ import { createApp } from "../src/app.js";
 import { QUESTIONNAIRES } from "../src/data/questionnaires/index.js";
 import { SEGMENTS } from "../src/data/segments.js";
 import type { RouteDeps } from "../src/routes/index.js";
+import { InMemoryAnalysisRepository } from "../src/services/analysis/analysis.repository.js";
+import type { AnalysisService } from "../src/services/analysis/analysis.service.js";
 import { InMemoryAuthRepository } from "../src/services/auth.repository.js";
+import { FakeAiProvider } from "./fake-ai.js";
 import { InMemoryBriefingRepository } from "../src/services/briefing.repository.js";
 import type { DatabasePing } from "../src/services/health.service.js";
 import { validateDefinitions } from "../src/services/questionnaire-engine.js";
@@ -35,17 +38,27 @@ export async function montarApp(extra: Partial<RouteDeps> & { databasePing?: Dat
   const auth = new InMemoryAuthRepository();
   auth.addAdmin({ name: ADMIN.name, email: ADMIN.email, passwordHash: await hashAdmin });
   const briefings = new InMemoryBriefingRepository(SEGMENTS);
+  const analyses = new InMemoryAnalysisRepository();
+  const ai = new FakeAiProvider();
+  let servicoAnalise: AnalysisService | null = null;
   const deps: RouteDeps = {
     databasePing: async () => {},
     questionnaireRepository: repositorioEmMemoria(),
     authRepository: auth,
     briefingRepository: briefings,
+    analysisRepository: analyses,
+    aiProvider: ai,
+    aiTimeoutMs: 60_000,
+    onAnalysisService: (s) => { servicoAnalise = s; },
     sessionTtlMs: 12 * 3_600_000,
     linkTtlDays: 30,
     publicAppUrl: "http://localhost:5173",
     ...extra,
   };
-  return { app: createApp(deps), auth, briefings };
+  const app = createApp(deps);
+  /** Espera as análises em segundo plano terminarem. */
+  const analisesTerminadas = () => servicoAnalise!.waitForIdle();
+  return { app, auth, briefings, analyses, ai, analisesTerminadas };
 }
 
 /** App de teste sem login (rotas públicas e health). */

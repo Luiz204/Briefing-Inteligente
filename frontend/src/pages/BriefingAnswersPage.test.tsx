@@ -144,7 +144,7 @@ describe('revisão das respostas', () => {
     expect(router.state.location.pathname).toBe('/login')
   })
 
-  it('detalhe enviado: atalho "Ver respostas" e espaço da análise sem botão funcional', async () => {
+  it('detalhe enviado: atalhos "Ver respostas" e "Abrir análise"', async () => {
     const DETALHE = {
       id: ID, clientName: 'Ana Souza', companyName: 'Mercadinho da Ana', email: null, phone: null, segment: { slug: 'comercio', name: 'Comércio' },
       status: 'SUBMITTED', linkState: 'submitted', linkExpiresAt: null, createdAt: '2026-12-07T12:00:00.000Z', submittedAt: '2026-12-08T10:30:00.000Z',
@@ -154,7 +154,6 @@ describe('revisão das respostas', () => {
     abrirApp(`/briefings/${ID}`)
     expect(await screen.findByRole('link', { name: 'Ver respostas' })).toHaveAttribute('href', `/briefings/${ID}/respostas`)
     const analise = screen.getByRole('heading', { name: 'Análise de requisitos' }).parentElement!
-    expect(analise).toHaveTextContent('aguarda análise')
-    expect(within(analise).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(analise.parentElement!).getByRole('link', { name: 'Abrir análise' })).toHaveAttribute('href', `/briefings/${ID}/analise`)
   })
 })

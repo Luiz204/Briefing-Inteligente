@@ -4,12 +4,13 @@ import { Badge } from '../components/Badge'
 import { ErrorMessage, Loading } from '../components/PageState'
 import { useAsync } from '../hooks/useAsync'
 import { fetchBriefings } from '../services/briefing.service'
+import { ANALYSIS_STATE } from '../utils/analysis'
 import { formatDate, LIST_FILTERS, STATUS_LABELS, STATUS_TONES, type ListFilter } from '../utils/briefing'
 
 export function BriefingsPage() {
   const { data, error, loading } = useAsync(fetchBriefings, [])
   const [filtro, setFiltro] = useState<ListFilter>('todos')
-  const lista = (data ?? []).filter((b) => LIST_FILTERS[filtro].aceita(b.status))
+  const lista = (data ?? []).filter((b) => LIST_FILTERS[filtro].aceita(b))
 
   return (
     <section className="space-y-6">
@@ -34,7 +35,7 @@ export function BriefingsPage() {
         <>
           <div role="group" aria-label="Filtrar por situação" className="flex flex-wrap gap-2">
             {(Object.keys(LIST_FILTERS) as ListFilter[]).map((f) => {
-              const total = data.filter((b) => LIST_FILTERS[f].aceita(b.status)).length
+              const total = data.filter((b) => LIST_FILTERS[f].aceita(b)).length
               return (
                 <button
                   key={f}
@@ -63,7 +64,11 @@ export function BriefingsPage() {
                       </p>
                     </Link>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone={STATUS_TONES[b.status]}>{enviado ? 'Enviado · aguardando análise' : STATUS_LABELS[b.status]}</Badge>
+                      {enviado ? (
+                        <Badge tone={ANALYSIS_STATE[b.analysisState ?? 'NOT_ANALYZED'].tom}>{ANALYSIS_STATE[b.analysisState ?? 'NOT_ANALYZED'].rotulo}</Badge>
+                      ) : (
+                        <Badge tone={STATUS_TONES[b.status]}>{STATUS_LABELS[b.status]}</Badge>
+                      )}
                       {(enviado || b.status === 'IN_PROGRESS') && (
                         <Link to={`/briefings/${b.id}/respostas`} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 text-sm font-medium hover:bg-slate-50">
                           {enviado ? 'Ver respostas' : 'Ver rascunho'}

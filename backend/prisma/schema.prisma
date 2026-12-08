@@ -20,6 +20,8 @@ model AdminUser {
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt @map("updated_at")
   sessions     AdminSession[]
+  analyses     BriefingAnalysis[]
+  corrections  BriefingCorrection[]
 
   @@map("admin_users")
 }
@@ -86,6 +88,8 @@ model Briefing {
   createdAt             DateTime       @default(now()) @map("created_at")
   updatedAt             DateTime       @updatedAt @map("updated_at")
   submittedAt           DateTime?      @map("submitted_at")
+  analyses              BriefingAnalysis[]
+  corrections           BriefingCorrection[]
 
   @@index([segmentId])
   @@index([status])
@@ -177,4 +181,61 @@ model Question {
 
   @@index([sectionId, order])
   @@map("questions")
+}
+
+/// Situação de uma execução da análise por IA. "Não analisado" = briefing sem nenhuma análise.
+enum AnalysisStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+
+  @@map("analysis_status")
+}
+
+/// Uma execução da análise de requisitos por IA. Cada nova execução cria uma versão nova; nenhuma é apagada.
+model BriefingAnalysis {
+  id           String         @id @default(uuid()) @db.Uuid
+  briefingId   String         @map("briefing_id") @db.Uuid
+  briefing     Briefing       @relation(fields: [briefingId], references: [id], onDelete: Cascade)
+  /// 1, 2, 3... por briefing.
+  version      Int
+  status       AnalysisStatus @default(PROCESSING)
+  provider     String
+  model        String
+  /// Resultado da IA validado com Zod (src/schemas/analysis.schema.ts). Nunca é alterado depois de gravado.
+  result       Json?
+  /// Revisão do administrador (decisões, edições e observações por item), separada do resultado da IA.
+  review       Json?
+  reviewedAt   DateTime?      @map("reviewed_at")
+  reviewedById String?        @map("reviewed_by_id") @db.Uuid
+  reviewedBy   AdminUser?     @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  /// SHA-256 do contexto enviado (identifica a entrada sem guardar o conteúdo outra vez).
+  inputHash    String?        @map("input_hash")
+  /// Dados técnicos da execução: tokens, duração, motivo de parada.
+  usage        Json?
+  errorCode    String?        @map("error_code")
+  errorMessage String?        @map("error_message")
+  startedAt    DateTime       @default(now()) @map("started_at")
+  completedAt  DateTime?      @map("completed_at")
+
+  @@unique([briefingId, version])
+  @@index([briefingId, startedAt])
+  @@map("briefing_analyses")
+}
+
+/// Correção ou complemento registrado pelo administrador. Não altera as respostas do cliente;
+/// entra no contexto das próximas análises como informação do administrador.
+model BriefingCorrection {
+  id          String     @id @default(uuid()) @db.Uuid
+  briefingId  String     @map("briefing_id") @db.Uuid
+  briefing    Briefing   @relation(fields: [briefingId], references: [id], onDelete: Cascade)
+  /// Pergunta a que a correção se refere (opcional).
+  questionKey String?    @map("question_key")
+  text        String
+  createdById String?    @map("created_by_id") @db.Uuid
+  createdBy   AdminUser? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  @@index([briefingId, createdAt])
+  @@map("briefing_corrections")
 }

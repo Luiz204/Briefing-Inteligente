@@ -28,12 +28,15 @@ export const FLAG_LABELS: Record<Exclude<AnswerFlag, 'OPTIONAL_UNANSWERED'>, str
   INVALID_VALUE: 'Valor fora do formato esperado',
 }
 
-/** Enviado = aguardando análise (a análise por IA entra numa próxima etapa). */
+/** Filtros da lista: situação do envio e, para os enviados, situação da análise. */
+type ParaFiltro = { status: BriefingStatus; analysisState?: string }
 export const LIST_FILTERS = {
   todos: { rotulo: 'Todos', aceita: () => true },
-  enviados: { rotulo: 'Aguardando análise', aceita: (s: BriefingStatus) => s === 'SUBMITTED' },
-  preenchendo: { rotulo: 'Em preenchimento', aceita: (s: BriefingStatus) => s === 'IN_PROGRESS' },
-  aguardando: { rotulo: 'Aguardando o cliente', aceita: (s: BriefingStatus) => s === 'CREATED' },
-  expirados: { rotulo: 'Expirados', aceita: (s: BriefingStatus) => s === 'EXPIRED' },
+  analisar: { rotulo: 'Aguardando análise', aceita: (b: ParaFiltro) => b.status === 'SUBMITTED' && (b.analysisState ?? 'NOT_ANALYZED') !== 'COMPLETED' && b.analysisState !== 'REVIEWED' && b.analysisState !== 'PROCESSING' },
+  revisar: { rotulo: 'Análise para revisar', aceita: (b: ParaFiltro) => b.status === 'SUBMITTED' && (b.analysisState === 'COMPLETED' || b.analysisState === 'PROCESSING') },
+  revisados: { rotulo: 'Revisados', aceita: (b: ParaFiltro) => b.analysisState === 'REVIEWED' },
+  preenchendo: { rotulo: 'Em preenchimento', aceita: (b: ParaFiltro) => b.status === 'IN_PROGRESS' },
+  aguardando: { rotulo: 'Aguardando o cliente', aceita: (b: ParaFiltro) => b.status === 'CREATED' },
+  expirados: { rotulo: 'Expirados', aceita: (b: ParaFiltro) => b.status === 'EXPIRED' },
 } as const
 export type ListFilter = keyof typeof LIST_FILTERS

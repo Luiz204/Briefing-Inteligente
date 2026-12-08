@@ -11,6 +11,8 @@ export interface BriefingSummary {
   linkExpiresAt: string | null
   createdAt: string
   submittedAt: string | null
+  /** Situação da análise por IA (só na lista). */
+  analysisState?: import('./analysis').AnalysisState
 }
 
 export interface BriefingDetail extends BriefingSummary {

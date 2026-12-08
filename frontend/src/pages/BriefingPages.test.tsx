@@ -36,7 +36,8 @@ describe('briefings', () => {
   it('lista mostra empresa, cliente, segmento, data e status; enviados em destaque, com atalho para as respostas', async () => {
     simularApi({
       '/briefings': [
-        { ...DETALHE, status: 'SUBMITTED', submittedAt: '2026-12-08T10:00:00.000Z' },
+        { ...DETALHE, status: 'SUBMITTED', submittedAt: '2026-12-08T10:00:00.000Z', analysisState: 'NOT_ANALYZED' },
+        { ...DETALHE, id: '33333333-3333-3333-3333-333333333333', companyName: 'Clínica Sol', status: 'SUBMITTED', submittedAt: '2026-12-08T09:00:00.000Z', analysisState: 'REVIEWED' },
         { ...DETALHE, id: '22222222-2222-2222-2222-222222222222', companyName: 'Loja da Bia', clientName: 'Bia', status: 'CREATED' },
       ],
     })
@@ -44,7 +45,8 @@ describe('briefings', () => {
     const item = (await screen.findByText('Mercadinho da Ana')).closest('li')!
     expect(within(item).getByRole('link', { name: /Mercadinho da Ana/ })).toHaveAttribute('href', `/briefings/${DETALHE.id}`)
     expect(item).toHaveTextContent('Ana Souza · Comércio · enviado em 08/12/2026')
-    expect(within(item).getByText('Enviado · aguardando análise')).toBeInTheDocument()
+    expect(within(item).getByText('Aguardando análise')).toBeInTheDocument()
+    expect(within(screen.getByText('Clínica Sol').closest('li')!).getByText('Análise revisada')).toBeInTheDocument()
     expect(within(item).getByRole('link', { name: 'Ver respostas' })).toHaveAttribute('href', `/briefings/${DETALHE.id}/respostas`)
     const outro = screen.getByText('Loja da Bia').closest('li')!
     expect(outro).toHaveTextContent('criado em 07/12/2026')
@@ -53,6 +55,10 @@ describe('briefings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Aguardando análise \(1\)/ }))
     expect(screen.queryByText('Loja da Bia')).not.toBeInTheDocument()
     expect(screen.getByText('Mercadinho da Ana')).toBeInTheDocument()
+    expect(screen.queryByText('Clínica Sol')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Revisados \(1\)/ }))
+    expect(screen.getByText('Clínica Sol')).toBeInTheDocument()
+    expect(screen.queryByText('Mercadinho da Ana')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Expirados \(0\)/ }))
     expect(screen.getByText('Nenhum briefing nesta situação.')).toBeInTheDocument()
   })

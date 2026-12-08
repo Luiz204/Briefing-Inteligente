@@ -96,13 +96,18 @@ export function BriefingDetailPage() {
         </div>
       </div>
 
-      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-5">
-        <h2 className="font-semibold">Análise de requisitos</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          {enviado
-            ? 'Este briefing aguarda análise. A análise das respostas com apoio de IA será adicionada numa próxima etapa e aparecerá aqui.'
-            : 'Disponível depois que o cliente enviar as respostas.'}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div>
+          <h2 className="font-semibold">Análise de requisitos</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            {enviado ? 'Análise das respostas com apoio de IA, para revisão do administrador.' : 'Disponível depois que o cliente enviar as respostas.'}
+          </p>
+        </div>
+        {enviado && (
+          <Link to={`/briefings/${b.id}/analise`} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium hover:bg-slate-50">
+            Abrir análise
+          </Link>
+        )}
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
